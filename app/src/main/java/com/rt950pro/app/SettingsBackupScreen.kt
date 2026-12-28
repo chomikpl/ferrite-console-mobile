@@ -65,6 +65,24 @@ fun SettingsBackupScreen(vm: ConnectionViewModel) {
     ) {
         Text(AppStrings.settingsTitle(lang), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
+        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
+            Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("App updates", style = MaterialTheme.typography.titleSmall)
+                    Text("Checks ${state.updateChannel.name.lowercase()} releases. Downloads start only after you press UPDATE.", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(UpdateChannel.BETA, UpdateChannel.STABLE).forEach { channel ->
+                            val selected = state.updateChannel == channel
+                            OutlinedButton(onClick = { vm.setUpdateChannel(channel) }) {
+                                Text(if (selected) "✓ ${channel.name}" else channel.name)
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { vm.checkForUpdate(manual = true) }) { Text("CHECK") }
+            }
+        }
+
         androidx.compose.material3.OutlinedTextField(
             value = search,
             onValueChange = { search = it },
@@ -109,8 +127,8 @@ fun SettingsBackupScreen(vm: ConnectionViewModel) {
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        AppLanguage.PL to "Polski",
                         AppLanguage.EN to "English",
+                        AppLanguage.PL to "Polski",
                         AppLanguage.RU to "Русский",
                     ).forEach { (l, lbl) ->
                         val sel = state.prefs.language == l

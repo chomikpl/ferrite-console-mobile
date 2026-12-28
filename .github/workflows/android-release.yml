@@ -1,0 +1,123 @@
+name: Android CI and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test and compile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Run tests
+        run: ./gradlew --no-daemon test
+      - name: Compile debug APK
+        if: github.ref_type != 'tag'
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+  release:
+    name: Build and publish signed APK
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out tagged commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Validate tag and version code
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+          tag = os.environ['TAG']
+          match = re.fullmatch(r'v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', tag)
+          if not match:
+              raise SystemExit(f'Invalid release tag {tag!r}; use vMAJOR.MINOR.PATCH, for example v1.0.1')
+          major, minor, patch = map(int, match.groups())
+          if max(major, minor, patch) >= 1000:
+              raise SystemExit('Version components must each be below 1000 to preserve the versionCode mapping.')
+          code = major * 1_000_000 + minor * 1_000 + patch
+          latest = subprocess.run(['gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/releases/latest', '--jq', '.tag_name'], text=True, capture_output=True)
+          if latest.returncode != 0 and '404' not in latest.stderr:
+              raise SystemExit(f'Could not verify the latest published release: {latest.stderr.strip()}')
+          if latest.returncode == 0 and latest.stdout.strip():
+              previous = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)', latest.stdout.strip())
+              if not previous:
+                  raise SystemExit(f'Latest published release tag {latest.stdout.strip()!r} is not vMAJOR.MINOR.PATCH; refusing to guess versionCode.')
+              old_code = int(previous.group(1))*1_000_000 + int(previous.group(2))*1_000 + int(previous.group(3))
+              if code <= old_code:
+                  raise SystemExit(f'{tag} would not increase versionCode above latest release {latest.stdout.strip()}.')
+          existing = subprocess.run(['gh', 'release', 'view', tag], text=True, capture_output=True)
+          if existing.returncode == 0:
+              raise SystemExit(f'Release {tag} already exists; refusing to create a duplicate.')
+          if existing.returncode != 0 and '404' not in existing.stderr:
+              raise SystemExit(f'Could not check whether release {tag} already exists: {existing.stderr.strip()}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f'version={tag[1:]}\nversion_code={code}\n')
+          PY
+      - name: Require release signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "Missing required GitHub Actions secret for $name; refusing to build or publish an unsigned update." >&2; exit 1; fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release-signing.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release-signing.jks" >> "$GITHUB_ENV"
+      - name: Build production release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Verify and name APK
+        id: apk
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          source="app/build/outputs/apk/release/app-release.apk"
+          test -s "$source" || { echo "Expected release APK missing or empty: $source" >&2; exit 1; }
+          output="Ferrite-Console-Mobile-${VERSION}.apk"
+          cp "$source" "$output"
+          test -s "$output"
+          echo "path=$output" >> "$GITHUB_OUTPUT"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          APK_PATH: ${{ steps.apk.outputs.path }}
+        run: gh release create "v$VERSION" "$APK_PATH" --title "Ferrite Console Mobile v$VERSION" --generate-notes

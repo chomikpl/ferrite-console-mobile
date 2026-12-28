@@ -82,6 +82,17 @@ fun ToolsScreen(vm: ConnectionViewModel) {
             fontWeight = FontWeight.SemiBold,
         )
 
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Radio data integrations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Provider API search is not configured yet. RepeaterBook and RadioReference require approved API access; RadioReference also requires user credentials and a subscription. No site is opened in an embedded browser and no listings are scraped.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Planned searches: Polish public frequency references, amateur repeaters, and HF broadcast schedules. Provider API access must be configured before results or imports can be offered.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
         // BLE Link health card
         Card(
             modifier = Modifier.fillMaxWidth(),

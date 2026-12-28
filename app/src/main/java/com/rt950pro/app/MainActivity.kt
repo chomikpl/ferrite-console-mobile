@@ -136,6 +136,31 @@ class MainActivity : ComponentActivity() {
                     if (state.showOnboarding) {
                         OnboardingDialog(lang = lang, onDone = vm::completeOnboarding)
                     }
+                    state.updateRelease?.takeIf { state.showUpdateDialog }?.let { release ->
+                        AlertDialog(
+                            onDismissRequest = vm::dismissUpdate,
+                            title = { Text("Update available: ${release.version}") },
+                            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Installed: ${packageManager.getPackageInfo(packageName, 0).versionName}")
+                                Text("${release.name}\nPublished: ${release.publishedAt}")
+                                Text("Download options: ${release.options.joinToString().ifBlank { "No APK available" }}")
+                                Text(release.notes.ifBlank { "No release notes." }, maxLines = 12, overflow = TextOverflow.Ellipsis)
+                                Text("You can stay on this version or choose UPDATE. Nothing downloads until you press UPDATE.")
+                            } },
+                            confirmButton = { Button(onClick = vm::consentToUpdate, enabled = release.apkUrl != null) { Text("UPDATE") } },
+                            dismissButton = { androidx.compose.material3.TextButton(onClick = vm::dismissUpdate) { Text("STAY ON CURRENT VERSION") } },
+                        )
+                    }
+                    state.updateProgress?.let { progress ->
+                        AlertDialog(onDismissRequest = {}, title = { Text("Downloading update") }, text = { Text(progress) },
+                            confirmButton = {}, dismissButton = { androidx.compose.material3.TextButton(onClick = vm::cancelUpdateDownload) { Text("CANCEL") } })
+                    }
+                    state.updateReadyFile?.let {
+                        AlertDialog(onDismissRequest = vm::cancelUpdateDownload, title = { Text("Download verified") },
+                            text = { Text("The APK passed package and version checks. Continue to Android's installation confirmation?") },
+                            confirmButton = { Button(onClick = vm::proceedToInstall) { Text("CONTINUE TO INSTALL") } },
+                            dismissButton = { androidx.compose.material3.TextButton(onClick = vm::cancelUpdateDownload) { Text("CANCEL") } })
+                    }
                     }
                 }
             }

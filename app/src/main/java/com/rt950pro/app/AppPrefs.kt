@@ -7,6 +7,7 @@ import org.json.JSONObject
 enum class AppThemeMode { DARK, LIGHT }
 enum class AppDensity { COMFORTABLE, COMPACT }
 enum class AppLanguage { PL, EN, RU }
+enum class UpdateChannel { BETA, STABLE }
 
 data class ConnectionHistoryEntry(
     val address: String,
@@ -26,6 +27,7 @@ data class AppPreferencesState(
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val density: AppDensity = AppDensity.COMFORTABLE,
     val language: AppLanguage = AppLanguage.EN,
+    val updateChannel: UpdateChannel = UpdateChannel.BETA,
     val onboardingDone: Boolean = false,
     val devToolsEnabled: Boolean = false,
     val history: List<ConnectionHistoryEntry> = emptyList(),
@@ -53,6 +55,9 @@ class AppPrefs(context: Context) {
         language = runCatching {
             AppLanguage.valueOf(sp.getString(KEY_LANG, AppLanguage.EN.name) ?: AppLanguage.EN.name)
         }.getOrDefault(AppLanguage.EN),
+        updateChannel = runCatching {
+            UpdateChannel.valueOf(sp.getString(KEY_UPDATE_CHANNEL, UpdateChannel.BETA.name) ?: UpdateChannel.BETA.name)
+        }.getOrDefault(UpdateChannel.BETA),
         onboardingDone = sp.getBoolean(KEY_ONBOARDING, false),
         devToolsEnabled = sp.getBoolean(KEY_DEV_TOOLS, false),
         history = loadHistory(),
@@ -69,6 +74,10 @@ class AppPrefs(context: Context) {
             .putLong(KEY_LAST_TS, now)
             .putString(KEY_HISTORY, encodeHistory(updated))
             .apply()
+    }
+
+    fun saveUpdateChannel(channel: UpdateChannel) {
+        sp.edit().putString(KEY_UPDATE_CHANNEL, channel.name).apply()
     }
 
     fun setAutoReconnect(enabled: Boolean) {
@@ -145,6 +154,7 @@ class AppPrefs(context: Context) {
         private const val KEY_THEME = "theme_mode"
         private const val KEY_DENSITY = "ui_density"
         private const val KEY_LANG = "ui_lang"
+        private const val KEY_UPDATE_CHANNEL = "update_channel"
         private const val KEY_ONBOARDING = "onboarding_done"
         private const val KEY_DEV_TOOLS = "dev_tools"
         private const val KEY_HISTORY = "conn_history"

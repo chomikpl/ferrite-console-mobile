@@ -149,6 +149,14 @@ enum class LiveViewStatus {
 }
 
 data class ConnectionUiState(
+    val updateRelease: UpdateRelease? = null,
+    val showUpdateDialog: Boolean = false,
+    val updateReadyFile: String? = null,
+    val updateProgress: String? = null,
+    val updateCheckDone: Boolean = false,
+    val updateChannel: UpdateChannel = UpdateChannel.BETA,
+    val dismissedUpdateTag: String? = null,
+    val updateCheckError: String? = null,
     val route: AppRoute = AppRoute.CHANNELS,
     val toolsTab: ToolsTab = ToolsTab.SAT,
     val mode: TransportMode = TransportMode.BLE,
@@ -274,10 +282,12 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _ui = MutableStateFlow(
         ConnectionUiState(
+            dismissedUpdateTag = app.getSharedPreferences("update", Context.MODE_PRIVATE).getString("dismissed", null),
             hasBlePermission = app.applicationContext.hasBlePermissions(),
             bluetoothEnabled = scanner.isBluetoothEnabled(),
             selectedAddress = initialPrefs.lastDeviceAddress,
             prefs = initialPrefs,
+            updateChannel = initialPrefs.updateChannel,
             devToolsEnabled = initialPrefs.devToolsEnabled,
             showOnboarding = !initialPrefs.onboardingDone,
             savedBackups = backupStore.list(),
@@ -303,6 +313,7 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
     private var bleStateJob: Job? = null
     private var liveViewLoopJob: Job? = null
     private var toastJob: Job? = null
+    private var updateDownloadJob: Job? = null
     @Volatile private var lastResyncAtMs: Long = 0L
     @Volatile private var lastUiEventAtMs: Long = 0L
     @Volatile private var appInForeground: Boolean = true
@@ -310,6 +321,56 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         appendLog(LogTag.SYS, "Ready. BLE MVP mode (wantLz=false, no USB/SPP/WebSerial).")
+        checkForUpdate(manual = false)
+    }
+
+    fun checkForUpdate(manual: Boolean = true) {
+        if (_ui.value.updateRelease != null && !manual) return
+        if (manual) _ui.update { it.copy(updateRelease = null, updateCheckError = null) }
+        viewModelScope.launch {
+            runCatching { UpdateChecker.latest(getApplication(), _ui.value.updateChannel) }
+                .onSuccess { release ->
+                    _ui.update { it.copy(updateRelease = release, updateCheckDone = true, updateCheckError = null) }
+                    if (release != null && release.tag != _ui.value.dismissedUpdateTag) _ui.update { it.copy(showUpdateDialog = true) }
+                    else if (manual) showToast(if (release == null) "You're up to date." else "Update available: ${release.version}")
+                }
+                .onFailure { e -> _ui.update { it.copy(updateCheckDone = true, updateCheckError = e.message ?: "Update check failed") }; if (manual) showToast("Update check failed: ${e.message}") }
+        }
+    }
+
+    fun setUpdateChannel(channel: UpdateChannel) {
+        appPrefs.saveUpdateChannel(channel)
+        _ui.update { it.copy(updateChannel = channel, updateRelease = null, showUpdateDialog = false) }
+        checkForUpdate(manual = true)
+    }
+
+    fun dismissUpdate() {
+        val tag = _ui.value.updateRelease?.tag
+        if (tag != null) getApplication<Application>().getSharedPreferences("update", Context.MODE_PRIVATE).edit().putString("dismissed", tag).apply()
+        _ui.update { it.copy(showUpdateDialog = false, dismissedUpdateTag = tag) }
+    }
+
+    fun consentToUpdate() {
+        val release = _ui.value.updateRelease ?: return
+        val asset = release.apkUrl ?: run { showToast("No compatible APK found in this release."); return }
+        _ui.update { it.copy(showUpdateDialog = false) }
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            UpdateInstaller(getApplication()).downloadAndOffer(asset, release.sha256,
+                report = { message -> _ui.update { it.copy(updateProgress = message) } },
+                ready = { file -> _ui.update { it.copy(updateReadyFile = file.absolutePath, updateProgress = null) } },
+            )
+        }
+    }
+
+    fun cancelUpdateDownload() { updateDownloadJob?.cancel(); updateDownloadJob = null; getApplication<Application>().cacheDir.resolve("rt950pro-update.apk").delete(); _ui.update { it.copy(updateProgress = null, updateReadyFile = null) } }
+    fun proceedToInstall() {
+        val file = _ui.value.updateReadyFile?.let(::File) ?: return
+        val uri = androidx.core.content.FileProvider.getUriForFile(getApplication(), "${getApplication<Application>().packageName}.updates", file)
+        val intent = android.content.Intent(android.content.Intent.ACTION_INSTALL_PACKAGE).setData(uri)
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        getApplication<Application>().startActivity(intent)
+        _ui.update { it.copy(updateReadyFile = null) }
     }
 
     fun navigateTo(route: AppRoute) {
