@@ -56,6 +56,7 @@ import com.rt950pro.sat.TleElement
 import com.rt950pro.sat.TleParser
 import com.rt950pro.session.FerriteSession
 import com.rt950pro.session.HelloResult
+import com.rt950pro.session.LinkTimeoutException
 import com.rt950pro.session.SessionConfig
 import com.rt950pro.session.SessionMetrics
 import com.rt950pro.session.SessionState
@@ -176,7 +177,7 @@ data class ConnectionUiState(
     val bleReadCheckStatus: BleReadCheckStatus = BleReadCheckStatus.IDLE,
     val bleReadCheckMessage: String? = null,
     val currentRate: Int = Link.BT_BAUD_DEFAULT,
-    val enableFf31Unlock: Boolean = true,
+    val enableFf31Unlock: Boolean = false,
     val mockRequirePin: Boolean = true,
     val mockSimulateMismatch: Boolean = false,
     val lastHello: HelloResult? = null,
@@ -1150,7 +1151,6 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
         }
         _ui.update { it.copy(devices = emptyList(), isScanning = true, statusBanner = "Skanowanie BLE...") }
         val started = scanner.startScan(
-            includeFf31InFilter = _ui.value.enableFf31Unlock,
             onUpdate = { list ->
                 _ui.update { st ->
                     val updatedRssi = st.selectedAddress?.let { sel -> list.firstOrNull { it.address == sel }?.rssi }
@@ -1495,12 +1495,20 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                     showToast("Radio wymaga PIN (AUTH)")
                 }
             } catch (t: Throwable) {
-                appendLog(LogTag.ERR, "HELLO nieudane: ${t.message ?: t::class.simpleName}")
+                val detail = t.message ?: t::class.simpleName ?: "Unknown error"
+                val hint = when {
+                    detail.contains("FFE1 not ready", ignoreCase = true) || detail.contains("BLE link not connected", ignoreCase = true) ->
+                        "BLE setup ended before FFE1 was ready. Reconnect and check the radio's BLE/Ferrite firmware."
+                    t is LinkTimeoutException ->
+                        "No Ferrite Link HELLO reply. Confirm Ferrite firmware and BLE data mode."
+                    else -> "HELLO failed: $detail"
+                }
+                appendLog(LogTag.ERR, hint)
                 _ui.update {
                     it.copy(
                         isBusy = false,
                         sessionState = session.state,
-                        statusBanner = "Błąd HELLO: ${t.message}",
+                        statusBanner = hint,
                     )
                 }
             }

@@ -57,7 +57,7 @@ data class BleConfig(
     val minPaceMs: Long = 8L,
     val maxPaceMs: Long = 60L,
     /** LINK-15.1: FF31 speed unlock. Off by default; opt-in only. */
-    val enableFf31Unlock: Boolean = true,
+    val enableFf31Unlock: Boolean = false,
     /** ATT MTU to request after connecting (falls back safely to 23/20B if unsupported). */
     val preferredMtu: Int = 247,
     /** Re-establish GATT on unexpected disconnect and emit Connected so the app can HELLO again. */
@@ -75,42 +75,14 @@ data class BleDeviceInfo(
     val isRadioCandidate: Boolean = false,
 )
 
-private val RADIO_NAME_KEYWORDS = listOf(
-    "walkie",
-    "walkie-talkie",
-    "walkie talkie",
-    "talkie",
-    "radtel",
-    "rt-950",
-    "rt950",
-    "ferrite",
-    "uv-k5",
-    "baofeng",
-    "quansheng",
-    "radio",
-)
+const val WALKIE_TALKIE_BLE_NAME = "WALKIE-TALKIE"
 
 /**
- * Matches BLE devices likely to be a Radtel RT-950 Pro / Ferrite or compatible handheld radio:
- * - advertised GATT service UUID FFE0 / FFE1 (or FF31 when [includeFf31] is true)
- * - device name containing common radio / walkie-talkie keywords or prefixes
+ * The RT-950 Pro advertises the generic name WALKIE-TALKIE. Use that exact advertised name
+ * because FFE0/FFE1 service UUIDs are not consistently present in scan advertisements.
  */
-fun matchesRadioBleFilter(
-    name: String?,
-    serviceUuids: List<String>,
-    includeFf31: Boolean = false,
-): Boolean {
-    val normUuids = serviceUuids.map { it.lowercase(Locale.US) }
-    val hasFfeService = normUuids.any { u ->
-        u == Link.FFE0_UUID || u == Link.FFE1_UUID ||
-            u.startsWith("0000ffe0-") || u.startsWith("0000ffe1-") ||
-            (includeFf31 && (u == Link.FF31_UUID || u.startsWith("0000ff31-")))
-    }
-    if (hasFfeService) return true
-    val lowName = name?.lowercase(Locale.US).orEmpty()
-    if (lowName.isEmpty()) return false
-    return RADIO_NAME_KEYWORDS.any { lowName.contains(it) }
-}
+fun matchesRadioBleFilter(name: String?): Boolean =
+    name?.trim()?.equals(WALKIE_TALKIE_BLE_NAME, ignoreCase = true) == true
 
 enum class BleLinkState {
     DISCONNECTED, CONNECTING, CONNECTED, RECONNECTING, CLOSED,
@@ -146,7 +118,6 @@ class BleScanner(private val context: Context) {
         runCatching { adapter?.getRemoteDevice(address) }.getOrNull()
 
     fun startScan(
-        includeFf31InFilter: Boolean = false,
         onUpdate: (List<BleDeviceInfo>) -> Unit,
         onError: (Int) -> Unit = {},
     ): Boolean {
@@ -158,14 +129,14 @@ class BleScanner(private val context: Context) {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val addr = result.device.address
                 val prev = found[addr]
-                val name = runCatching { result.device.name }.getOrNull()
-                    ?: result.scanRecord?.deviceName
-                    ?: prev?.name
+                val advertisedName = result.scanRecord?.deviceName?.trim()?.takeIf { it.isNotEmpty() }
+                val remoteName = runCatching { result.device.name?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
+                val name = advertisedName ?: remoteName ?: prev?.name
                 val advertised = result.scanRecord?.serviceUuids
                     ?.map { it.uuid.toString().lowercase(Locale.US) }
                     .orEmpty()
                 val mergedUuids = ((prev?.serviceUuids.orEmpty()) + advertised).distinct()
-                val candidate = matchesRadioBleFilter(name, mergedUuids, includeFf31InFilter)
+                val candidate = matchesRadioBleFilter(name)
                 found[addr] = BleDeviceInfo(
                     address = addr,
                     name = name,
@@ -682,10 +653,21 @@ class BleGattTransport(
     }
 
     override suspend fun write(bytes: ByteArray) {
-        if (dataChar == null) throw IOException("FFE1 not ready")
+        if (dataChar == null || _linkState.value != BleLinkState.CONNECTED) {
+            if (_linkState.value == BleLinkState.CONNECTING || _linkState.value == BleLinkState.RECONNECTING) {
+                try {
+                    withTimeout(config.connectTimeoutMs) {
+                        while (dataChar == null || _linkState.value != BleLinkState.CONNECTED) delay(20L)
+                    }
+                } catch (_: TimeoutCancellationException) {
+                    throw IOException("FFE1 not ready before BLE setup deadline (state=${_linkState.value})")
+                }
+            }
+        }
         if (localClose || _linkState.value != BleLinkState.CONNECTED) {
             throw IOException("BLE link not connected (${_linkState.value})")
         }
+        if (dataChar == null) throw IOException("FFE1 not ready after GATT setup (state=${_linkState.value})")
         writeMutex.withLock {
             var offset = 0
             while (offset < bytes.size) {

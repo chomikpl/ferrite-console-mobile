@@ -28,6 +28,7 @@ The app currently wires these components in `ConnectionViewModel`. The ViewModel
 ## Current capabilities
 
 - Discover and connect to compatible radios over BLE; the mock transport supports workflows without hardware.
+- BLE scan defaults to the exact advertised name `WALKIE-TALKIE`; **Show all BLE** remains available for manual selection of other devices.
 - Run a read-only BLE check from the Connection screen to confirm a channel read and report retries/timeouts.
 - Read and edit channels and zones, validate codeplugs, and write with read-back verification.
 - Import/export codeplugs and create, inspect, compare, and restore app backups.
@@ -47,7 +48,7 @@ The app opens to the channel programming workflow. Use the navigation controls t
 - LZ compression negotiation is disabled (`wantLz=false`).
 - A capability shown as unavailable must not be treated as working radio support. Check the device/capability screens and firmware documentation before relying on an operation.
 - Mock mode simulates protocol exchanges; it does not prove that a physical radio or firmware supports a feature.
-- When FF31 is available, BLE uses the 115200 bps path with larger MTU chunks and adaptive pacing. If reads fail, the app retries at 9600 bps; a failed write downgrades but is never replayed automatically. Actual channel throughput depends on radio firmware, phone BLE stack, and link quality; 50 channels/second is a performance target, not a guarantee.
+- FF31 115200 bps is optional and off by default. When enabled on compatible hardware, BLE uses larger MTU chunks and adaptive pacing. If reads fail, the app retries at 9600 bps; a failed write downgrades but is never replayed automatically. Actual channel throughput depends on radio firmware, phone BLE stack, and link quality; 50 channels/second is a performance target, not a guarantee.
 
 ## Build and test
 

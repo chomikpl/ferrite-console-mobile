@@ -320,7 +320,7 @@ private fun ModeAndBleSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Pokaż wszystkie BLE", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Domyślnie tylko radia / FFE0/FFE1",
+                            "Domyślny filtr: tylko WALKIE-TALKIE",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -342,7 +342,7 @@ private fun ModeAndBleSection(
                     Text(
                         text = when {
                             state.isScanning && hiddenCount > 0 ->
-                                "Brak dopasowań radia (ukryto $hiddenCount innych BLE). Włącz „Pokaż wszystkie BLE”, jeśli radio nie rozgłasza nazwy/FFE0."
+                                "Nie znaleziono WALKIE-TALKIE (ukryto $hiddenCount innych BLE). Włącz „Pokaż wszystkie BLE”, aby zobaczyć pełne nazwy reklamowane."
                             state.isScanning -> "Szukanie urządzeń radiowych BLE..."
                             hiddenCount > 0 -> "Ukryto $hiddenCount innych urządzeń BLE. Włącz „Pokaż wszystkie BLE” lub skanuj ponownie."
                             else -> "Brak urządzeń. Naciśnij „Skanuj BLE”."
@@ -378,7 +378,7 @@ private fun ModeAndBleSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Automatic 115200 bps when FF31 is available", style = MaterialTheme.typography.bodyMedium)
+                            Text("Optional FF31 115200 bps unlock", style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 "Eksperymentalna flaga (domyślnie OFF)",
                                 style = MaterialTheme.typography.bodySmall,

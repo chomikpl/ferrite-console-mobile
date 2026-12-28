@@ -59,13 +59,12 @@ class AdaptivePacerTest {
     }
 
     @Test
-    fun `BLE radio filter matches FFE0, FF31 flag, and radio names`() {
-        assertTrue(matchesRadioBleFilter(null, listOf("0000ffe0-0000-1000-8000-00805f9b34fb")))
-        assertFalse(matchesRadioBleFilter(null, listOf("0000ff31-0000-1000-8000-00805f9b34fb"), includeFf31 = false))
-        assertTrue(matchesRadioBleFilter(null, listOf("0000ff31-0000-1000-8000-00805f9b34fb"), includeFf31 = true))
-        assertTrue(matchesRadioBleFilter("Radtel RT-950 Pro", emptyList()))
-        assertTrue(matchesRadioBleFilter("WALKIE-TALKIE", emptyList()))
-        assertTrue(matchesRadioBleFilter("Walkie Talkie", emptyList()))
-        assertFalse(matchesRadioBleFilter("SmartWatch-123", listOf("0000180d-0000-1000-8000-00805f9b34fb")))
+    fun `BLE radio filter matches only the exact WALKIE-TALKIE name`() {
+        assertTrue(matchesRadioBleFilter("WALKIE-TALKIE"))
+        assertTrue(matchesRadioBleFilter(" walkie-talkie "))
+        assertFalse(matchesRadioBleFilter("Walkie Talkie"))
+        assertFalse(matchesRadioBleFilter("Radtel RT-950 Pro"))
+        assertFalse(matchesRadioBleFilter("SmartWatch-123"))
+        assertFalse(matchesRadioBleFilter(null))
     }
 }
