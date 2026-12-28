@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.PackageInfo
+import android.os.Build
 import android.net.Uri
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
+import java.util.zip.ZipFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -86,29 +88,57 @@ object UpdateChecker {
 class UpdateInstaller(private val app: Application) {
     suspend fun downloadAndOffer(url: String, checksumUrl: String?, report: (String) -> Unit, ready: (File) -> Unit) = withContext(Dispatchers.IO) {
         val target = File(app.cacheDir, "rt950pro-update.apk")
+        val partial = File(app.cacheDir, "rt950pro-update.apk.part")
+        var connection: HttpURLConnection? = null
         try {
             val c = URL(url).openConnection() as HttpURLConnection
-            c.connectTimeout = 15_000; c.readTimeout = 30_000
+            connection = c
+            c.connectTimeout = 15_000
+            c.readTimeout = 30_000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("Accept", "application/octet-stream")
+            c.setRequestProperty("User-Agent", "Ferrite-Console-Mobile-Android")
+            val status = c.responseCode
+            require(status in 200..299) { "Update server returned HTTP $status" }
             val total = c.contentLengthLong
-            c.inputStream.use { input -> target.outputStream().use { output ->
+            val contentType = c.contentType.orEmpty()
+            partial.outputStream().use { output -> c.inputStream.use { input ->
                 val buffer = ByteArray(32 * 1024); var count = 0L; var n: Int
                 while (input.read(buffer).also { n = it } >= 0) {
+                    if (n == 0) continue
                     output.write(buffer, 0, n); count += n
                     if (total > 0) report("Downloading update: ${count * 100 / total}% (${count / 1024} KB / ${total / 1024} KB)")
                 }
-            } }; c.disconnect()
+                require(count > 0L) { "The update server returned an empty file" }
+                require(total <= 0L || count == total) { "Download was incomplete ($count of $total bytes)" }
+            } }
+            c.disconnect()
+            connection = null
+            target.delete()
+            require(partial.renameTo(target)) { "Could not finalize the downloaded APK" }
+            val signature = ByteArray(4)
+            target.inputStream().use { input -> require(input.read(signature) == signature.size && signature[0] == 0x50.toByte() && signature[1] == 0x4b.toByte()) { "GitHub returned a non-APK file (${target.length()} bytes, content type '$contentType')" } }
+            ZipFile(target).use { zip -> require(zip.getEntry("AndroidManifest.xml") != null) { "Downloaded ZIP is missing AndroidManifest.xml" } }
             if (checksumUrl != null) {
                 val expected = URL(checksumUrl).readText().trim().substringBefore(' ').lowercase()
                 val actual = MessageDigest.getInstance("SHA-256").digest(target.readBytes()).joinToString("") { "%02x".format(it) }
                 require(expected == actual) { "Update checksum verification failed" }
             }
-            val signingFlag = PackageManager.GET_SIGNING_CERTIFICATES
-            val archive = app.packageManager.getPackageArchiveInfo(target.absolutePath, signingFlag) ?: error("Downloaded file is not a valid APK")
+            val signingFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+            val archive = app.packageManager.getPackageArchiveInfo(target.absolutePath, signingFlag)
+                ?: app.packageManager.getPackageArchiveInfo(target.absolutePath, 0)
+                ?: error("Downloaded file is not a valid APK (Android package parser rejected the manifest)")
             require(archive.packageName == app.packageName) { "APK is for a different application" }
-            require(archive.longVersionCode > app.packageManager.getPackageInfo(app.packageName, 0).longVersionCode) { "APK version is not newer" }
             val installed = app.packageManager.getPackageInfo(app.packageName, signingFlag)
-            val installedSigners = installed.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
-            val offeredSigners = archive.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
+            val offeredVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archive.longVersionCode else archive.versionCode.toLong()
+            val installedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installed.longVersionCode else installed.versionCode.toLong()
+            require(offeredVersion > installedVersion) { "APK version is not newer" }
+            val installedSigners = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                installed.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
+            } else installed.signatures?.map { it.toCharsString() }?.toSet().orEmpty()
+            val offeredSigners = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archive.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
+            } else archive.signatures?.map { it.toCharsString() }?.toSet().orEmpty()
             require(installedSigners.isNotEmpty() && installedSigners == offeredSigners) { "APK signer does not match the installed application" }
             ready(target)
         } catch (e: CancellationException) {
@@ -117,6 +147,9 @@ class UpdateInstaller(private val app: Application) {
         } catch (e: Exception) {
             target.delete()
             report("Update download or verification failed: ${e.message}")
+        } finally {
+            connection?.disconnect()
+            partial.delete()
         }
     }
 }

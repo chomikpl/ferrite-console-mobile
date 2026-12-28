@@ -114,10 +114,11 @@ jobs:
           output="Ferrite-Console-Mobile-${VERSION}.apk"
           cp "$source" "$output"
           test -s "$output"
+          sha256sum "$output" > "${output}.sha256"
           echo "path=$output" >> "$GITHUB_OUTPUT"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           APK_PATH: ${{ steps.apk.outputs.path }}
-        run: gh release create "v$VERSION" "$APK_PATH" --title "Ferrite Console Mobile v$VERSION" --generate-notes
+        run: gh release create "v$VERSION" "$APK_PATH" "${APK_PATH}.sha256" --title "Ferrite Console Mobile v$VERSION" --generate-notes
