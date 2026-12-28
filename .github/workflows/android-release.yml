@@ -59,30 +59,35 @@ jobs:
           python3 - <<'PY'
           import os, re, subprocess
           tag = os.environ['TAG']
-          match = re.fullmatch(r'v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', tag)
+          match = re.fullmatch(r'v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-beta)?', tag)
           if not match:
-              raise SystemExit(f'Invalid release tag {tag!r}; use vMAJOR.MINOR.PATCH, for example v1.0.1')
-          major, minor, patch = map(int, match.groups())
+              raise SystemExit(f'Invalid release tag {tag!r}; use vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-beta, for example v0.2.0-beta')
+          major, minor, patch = map(int, match.groups()[:3])
+          prerelease = match.group(4) is not None
           if max(major, minor, patch) >= 1000:
               raise SystemExit('Version components must each be below 1000 to preserve the versionCode mapping.')
-          code = major * 1_000_000 + minor * 1_000 + patch
-          latest = subprocess.run(['gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/releases/latest', '--jq', '.tag_name'], text=True, capture_output=True)
-          if latest.returncode != 0 and '404' not in latest.stderr:
-              raise SystemExit(f'Could not verify the latest published release: {latest.stderr.strip()}')
-          if latest.returncode == 0 and latest.stdout.strip():
-              previous = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)', latest.stdout.strip())
-              if not previous:
-                  raise SystemExit(f'Latest published release tag {latest.stdout.strip()!r} is not vMAJOR.MINOR.PATCH; refusing to guess versionCode.')
-              old_code = int(previous.group(1))*1_000_000 + int(previous.group(2))*1_000 + int(previous.group(3))
+          base = major * 1_000_000 + minor * 1_000 + patch
+          code = base * 2 + (1 if prerelease else 2)
+          tags = subprocess.run(['git', 'tag', '--list', 'v*'], text=True, capture_output=True, check=True).stdout.splitlines()
+          previous_codes = []
+          for old_tag in tags:
+              if old_tag == tag:
+                  continue
+              old = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)(-beta)?', old_tag)
+              if old:
+                  old_base = int(old.group(1))*1_000_000 + int(old.group(2))*1_000 + int(old.group(3))
+                  previous_codes.append((old_base * 2 + (1 if old.group(4) else 2), old_tag))
+          if previous_codes:
+              old_code, old_tag = max(previous_codes)
               if code <= old_code:
-                  raise SystemExit(f'{tag} would not increase versionCode above latest release {latest.stdout.strip()}.')
+                  raise SystemExit(f'{tag} would not increase versionCode above existing tag {old_tag}.')
           existing = subprocess.run(['gh', 'release', 'view', tag], text=True, capture_output=True)
           if existing.returncode == 0:
               raise SystemExit(f'Release {tag} already exists; refusing to create a duplicate.')
           if existing.returncode != 0 and '404' not in existing.stderr:
               raise SystemExit(f'Could not check whether release {tag} already exists: {existing.stderr.strip()}')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-              out.write(f'version={tag[1:]}\nversion_code={code}\n')
+              out.write(f'version={tag[1:]}\nversion_code={code}\nprerelease={str(prerelease).lower()}\n')
           PY
       - name: Require release signing secrets
         env:
@@ -120,5 +125,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
           APK_PATH: ${{ steps.apk.outputs.path }}
-        run: gh release create "v$VERSION" "$APK_PATH" "${APK_PATH}.sha256" --title "Ferrite Console Mobile v$VERSION" --generate-notes
+        run: |
+          args=("v$VERSION" "$APK_PATH" "${APK_PATH}.sha256" --title "Ferrite Console Mobile v$VERSION" --generate-notes)
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+          gh release create "${args[@]}"
