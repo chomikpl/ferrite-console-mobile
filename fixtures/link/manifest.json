@@ -1,0 +1,32 @@
+[
+  {
+    "name": "hello_req.bin",
+    "hex": "04010101010101010101010661706bd2ed00",
+    "len": 18
+  },
+  {
+    "name": "info_resp_ok.bin",
+    "hex": "038202050102448900",
+    "len": 9
+  },
+  {
+    "name": "hello_not_authorised.bin",
+    "hex": "058101050103f83700",
+    "len": 9
+  },
+  {
+    "name": "auth_ok.bin",
+    "hex": "03840203644d00",
+    "len": 7
+  },
+  {
+    "name": "readmany_channel_resp.bin",
+    "hex": "039703020202010501aa855700",
+    "len": 13
+  },
+  {
+    "name": "busy_resp.bin",
+    "hex": "06900407860800",
+    "len": 7
+  }
+]

@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Rt950pro" parent="android:Theme.Material.NoActionBar" />
+</resources>
