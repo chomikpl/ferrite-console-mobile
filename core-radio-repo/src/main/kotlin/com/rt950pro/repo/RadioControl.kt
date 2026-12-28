@@ -47,7 +47,7 @@ data class RadioClockInfo(
     val utcSeconds: Long,
     val source: Int,
 ) {
-    val sourceName: String get() = when (source) { 1 -> "GPS"; 2 -> "Ustawiony (link/ręcznie)"; else -> "Brak" }
+    val sourceName: String get() = when (source) { 1 -> "GPS"; 2 -> "Set (link/manual)"; else -> "None" }
 }
 
 /**
@@ -384,17 +384,17 @@ object RadioControlCodec {
     fun humanizeStatus(status: Status?, context: String = ""): String {
         val base = when (status) {
             Status.OK -> "OK"
-            Status.BAD_FRAME -> "Uszkodzona ramka danych — sprawdź zasięg BLE i spróbuj ponownie."
-            Status.UNKNOWN_TYPE -> "Ta wersja firmware radia nie obsługuje tej komendy."
-            Status.BAD_ARG -> "Nieprawidłowe parametry zapytania (BAD_ARG) — sprawdź format lub zakres."
-            Status.REFUSED -> "Radio odrzuciło żądanie (np. blokada pasma, zły PIN lub tryb kablowy)."
-            Status.NOT_AUTHORISED -> "Wymagana autoryzacja PIN (AUTH) na ekranie BLE."
-            Status.PENDING -> "Radio czeka na potwierdzenie na własnym ekranie."
-            Status.BUSY -> "Radio jest zajęte (zapis/menu/TX) — odczekaj chwilę."
-            Status.NOT_FOUND -> "Nie znaleziono rekordu w pamięci radia."
-            Status.INVALID -> "Wartość odrzucona przez walidator radia."
-            Status.CANCELLED -> "Operacja anulowana przez użytkownika."
-            null -> "Nieoczekiwana odpowiedź z radia."
+            Status.BAD_FRAME -> "Corrupted data frame — check BLE range and retry."
+            Status.UNKNOWN_TYPE -> "This firmware version does not support that command."
+            Status.BAD_ARG -> "Invalid request parameters (BAD_ARG) — check format or range."
+            Status.REFUSED -> "Radio refused the request (band lock, bad PIN, or cable mode)."
+            Status.NOT_AUTHORISED -> "PIN authorization (AUTH) required on the BLE screen."
+            Status.PENDING -> "Radio is waiting for confirmation on its screen."
+            Status.BUSY -> "Radio is busy (writing/menu/TX) — wait a moment."
+            Status.NOT_FOUND -> "Record not found in radio memory."
+            Status.INVALID -> "Value rejected by radio validator."
+            Status.CANCELLED -> "Operation cancelled by user."
+            null -> "Unexpected response from radio."
         }
         return if (context.isNotBlank() && status != Status.OK) "$context: $base" else base
     }

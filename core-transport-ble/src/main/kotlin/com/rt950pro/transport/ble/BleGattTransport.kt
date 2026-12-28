@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -56,7 +57,7 @@ data class BleConfig(
     val adaptivePacing: Boolean = true,
     val minPaceMs: Long = 8L,
     val maxPaceMs: Long = 60L,
-    /** LINK-15.1: FF31 speed unlock. Off by default; opt-in only. */
+    /** LINK-15.1: FF31 speed unlock (115200 bps). Off by default so BT513 stays at reliable 9600 bps. */
     val enableFf31Unlock: Boolean = false,
     /** ATT MTU to request after connecting (falls back safely to 23/20B if unsupported). */
     val preferredMtu: Int = 247,
@@ -258,6 +259,8 @@ class BleGattTransport(
     private var mtuDeferred: CompletableDeferred<Int>? = null
     @Volatile
     private var writeDeferred: CompletableDeferred<Boolean>? = null
+    @Volatile
+    private var writeDeferredUuid: UUID? = null
     private var unlockReply: ByteArrayOutputStream? = null
     private var unlockReplyDeferred: CompletableDeferred<Boolean>? = null
     @Volatile
@@ -324,6 +327,7 @@ class BleGattTransport(
                     mtuDeferred = null
                     writeDeferred?.complete(false)
                     writeDeferred = null
+                    writeDeferredUuid = null
                     resetUnlock()
                     if (!localClose) {
                         offer(TransportEvent.Closed("BLE disconnected (status=$status)"))
@@ -441,7 +445,7 @@ class BleGattTransport(
             status: Int,
         ) {
             if (g !== gatt) return
-            if (characteristic.uuid == FFE1_UUID || characteristic.uuid == FF31_UUID) {
+            if (characteristic.uuid == writeDeferredUuid) {
                 writeDeferred?.complete(status == BluetoothGatt.GATT_SUCCESS)
             }
         }
@@ -621,8 +625,12 @@ class BleGattTransport(
     @SuppressLint("MissingPermission")
     private suspend fun writeChunk(char: BluetoothGattCharacteristic, data: ByteArray, noResponse: Boolean): Boolean {
         val g = gatt ?: return false
-        val d = CompletableDeferred<Boolean>()
+        // WRITE_NO_RESPONSE has no peripheral acknowledgment. Some Android stacks never call
+        // onCharacteristicWrite for it, so waiting here can add the full 1s timeout to every
+        // 20-byte BLE chunk. The existing inter-chunk pacer provides the backpressure instead.
+        val d = if (noResponse) null else CompletableDeferred<Boolean>()
         writeDeferred = d
+        writeDeferredUuid = if (d == null) null else char.uuid
         val writeType = if (noResponse) {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         } else {
@@ -639,35 +647,45 @@ class BleGattTransport(
             g.writeCharacteristic(char)
         }
         if (!ok) {
-            writeDeferred = null
+            if (writeDeferred === d) {
+                writeDeferred = null
+                writeDeferredUuid = null
+            }
             return false
         }
+        if (noResponse) return true
         return try {
-            withTimeout(config.writeTimeoutMs) { d.await() }
+            withTimeout(config.writeTimeoutMs) { d!!.await() }
         } catch (_: TimeoutCancellationException) {
-            // WRITE_NO_RESPONSE has no peripheral ACK; on rare stacks callback may not arrive.
-            noResponse
+            false
         } finally {
-            writeDeferred = null
+            if (writeDeferred === d) {
+                writeDeferred = null
+                writeDeferredUuid = null
+            }
         }
     }
 
     override suspend fun write(bytes: ByteArray) {
+        // A reconnect can publish CONNECTING before Android has completed service discovery.
+        // Wait for that specific setup window instead of failing HELLO on a transient race.
         if (dataChar == null || _linkState.value != BleLinkState.CONNECTED) {
-            if (_linkState.value == BleLinkState.CONNECTING || _linkState.value == BleLinkState.RECONNECTING) {
+            val stateAtWrite = _linkState.value
+            if (stateAtWrite == BleLinkState.CONNECTING || stateAtWrite == BleLinkState.RECONNECTING) {
+                log("BLE write queued while GATT finishes FFE1 setup (state=$stateAtWrite)")
                 try {
                     withTimeout(config.connectTimeoutMs) {
-                        while (dataChar == null || _linkState.value != BleLinkState.CONNECTED) delay(20L)
+                        linkState.first { it == BleLinkState.CONNECTED && dataChar != null }
                     }
                 } catch (_: TimeoutCancellationException) {
-                    throw IOException("FFE1 not ready before BLE setup deadline (state=${_linkState.value})")
+                    throw IOException("FFE1 did not become ready before BLE setup deadline (state=${_linkState.value})")
                 }
             }
         }
         if (localClose || _linkState.value != BleLinkState.CONNECTED) {
             throw IOException("BLE link not connected (${_linkState.value})")
         }
-        if (dataChar == null) throw IOException("FFE1 not ready after GATT setup (state=${_linkState.value})")
+        if (dataChar == null) throw IOException("FFE1 not ready after GATT setup")
         writeMutex.withLock {
             var offset = 0
             while (offset < bytes.size) {
@@ -718,7 +736,7 @@ class BleGattTransport(
             val ok = unlockFf31()
             currentRate = if (ok) Link.BT_BAUD_FAST else Link.BT_BAUD_DEFAULT
             activeChunkSize = computeSafeChunkSize(negotiatedMtu, currentRate)
-            if (ok) pacer.configure(basePaceMs = 8L, minPaceMs = 2L, maxPaceMs = config.maxPaceMs)
+            if (ok) pacer.configure(basePaceMs = 10L, minPaceMs = 4L, maxPaceMs = config.maxPaceMs)
             else pacer.configure(basePaceMs = 25L, minPaceMs = 8L, maxPaceMs = config.maxPaceMs)
             log("BLE FF31 unlock -> ${if (ok) "OK (115200, chunk=${activeChunkSize}B)" else "FAILED (staying 9600, chunk=${activeChunkSize}B)"}")
             return ok
@@ -733,7 +751,7 @@ class BleGattTransport(
     /**
      * At 9600 bps the BT513 transparent UART bridge drains only ~960 B/s, so large >20 B
      * WRITE_NO_RESPONSE bursts can overflow its RX buffer and drop protocol frames.
-     * Keep 20 B chunks at 9600 bps and unlock larger MTU chunks only at 115200 bps.
+     * Keep 20 B chunks at 9600 bps and unlock larger MTU chunks at 115200 bps.
      */
     private fun computeSafeChunkSize(mtu: Int, baudRate: Int): Int {
         if (baudRate < Link.BT_BAUD_FAST || mtu <= 23) return config.chunkSize
@@ -790,6 +808,7 @@ class BleGattTransport(
         descriptorDeferred = null
         writeDeferred?.complete(false)
         writeDeferred = null
+        writeDeferredUuid = null
         resetUnlock()
         if (g != null) {
             runCatching {

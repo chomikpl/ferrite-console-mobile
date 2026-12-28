@@ -58,6 +58,18 @@ fun ToolsScreen(vm: ConnectionViewModel) {
     var showDcs by remember { mutableStateOf(false) }
     var toneSearch by remember { mutableStateOf("") }
     var selectedRegion by remember { mutableStateOf("All") }
+    var showFindReplace by remember { mutableStateOf(false) }
+    var showMoveRange by remember { mutableStateOf(false) }
+    var showDiff by remember { mutableStateOf(false) }
+    var findText by remember { mutableStateOf("") }
+    var replaceText by remember { mutableStateOf("") }
+    var rangeFrom by remember { mutableStateOf("1") }
+    var rangeTo by remember { mutableStateOf("10") }
+    var rangeDest by remember { mutableStateOf("100") }
+
+    val openCsvPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) vm.importFromUri(uri, isJson = false) }
 
     val rptSuggestion = remember(rptRxInput) {
         parseMhzToHz(rptRxInput).getOrNull()?.let { RfTools.suggestRepeaterShift(it) }
@@ -86,11 +98,112 @@ fun ToolsScreen(vm: ConnectionViewModel) {
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Radio data integrations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("Provider API search is not configured yet. RepeaterBook and RadioReference require approved API access; RadioReference also requires user credentials and a subscription. No site is opened in an embedded browser and no listings are scraped.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Planned searches: Polish public frequency references, amateur repeaters, and HF broadcast schedules. Provider API access must be configured before results or imports can be offered.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    lang.tr("Narzędzia programowania radia", "Radio Programming Utilities", "Утилиты программирования"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "One-tap cleanup and templates for your local codeplug (all actions support Undo & auto-backup).",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = vm::compactChannelIndices, modifier = Modifier.weight(1f)) {
+                        Text("Compact 1..N", fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = vm::sortChannelsByFrequency, modifier = Modifier.weight(1f)) {
+                        Text("Sort by Freq", fontSize = 11.sp)
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = vm::removeDuplicateFrequencies, modifier = Modifier.weight(1f)) {
+                        Text("Remove Dupes", fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = vm::addStandardTemplates, modifier = Modifier.weight(1f)) {
+                        Text("+ Templates", fontSize = 11.sp)
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { showFindReplace = true }, modifier = Modifier.weight(1f)) {
+                        Text("Find/Replace", fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = { showMoveRange = true }, modifier = Modifier.weight(1f)) {
+                        Text("Move Range", fontSize = 11.sp)
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { showDiff = true }, modifier = Modifier.weight(1f)) {
+                        Text("Local vs Radio Diff", fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = { openCsvPicker.launch(arrayOf("text/*", "application/octet-stream")) }, modifier = Modifier.weight(1f)) {
+                        Text("Import CSV", fontSize = 11.sp)
+                    }
+                }
             }
+        }
+
+        if (showFindReplace) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showFindReplace = false },
+                title = { Text("Find & Replace Channel Names") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = findText, onValueChange = { findText = it }, label = { Text("Find") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = replaceText, onValueChange = { replaceText = it }, label = { Text("Replace with") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { vm.findAndReplaceChannelNames(findText, replaceText); showFindReplace = false }) { Text("Apply") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showFindReplace = false }) { Text("Cancel") }
+                },
+            )
+        }
+        if (showMoveRange) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showMoveRange = false },
+                title = { Text("Move / Renumber Channel Range") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = rangeFrom, onValueChange = { rangeFrom = it.filter(Char::isDigit) }, label = { Text("From channel #") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = rangeTo, onValueChange = { rangeTo = it.filter(Char::isDigit) }, label = { Text("To channel #") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = rangeDest, onValueChange = { rangeDest = it.filter(Char::isDigit) }, label = { Text("Destination start #") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        vm.moveChannelRange(rangeFrom.toIntOrNull() ?: 1, rangeTo.toIntOrNull() ?: 1, rangeDest.toIntOrNull() ?: 1)
+                        showMoveRange = false
+                    }) { Text("Move") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showMoveRange = false }) { Text("Cancel") }
+                },
+            )
+        }
+        if (showDiff) {
+            val diff = vm.computeLocalVsBaselineDiff()
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showDiff = false },
+                title = { Text("Local vs Radio Baseline Diff") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (!diff.hasChanges) {
+                            Text("No changes compared to the last read/write baseline.")
+                        } else {
+                            diff.details.forEach { d ->
+                                Text("• $d", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { showDiff = false }) { Text("Close") }
+                },
+            )
         }
 
         // BLE Link health card

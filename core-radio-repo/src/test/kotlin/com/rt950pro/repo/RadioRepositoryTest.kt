@@ -246,10 +246,10 @@ class RadioRepositoryTest {
     @Test
     fun `readChannels uses USED bitmap pagination and READ_MANY5`() = runTest {
         val ch1 = ChannelRecord(1, "DDZ-1", 145_500_000L, zoneIds = setOf(1)).normalized()
-        val ch2000 = ChannelRecord(2000, "DSW-HIGH", 438_875_000L, zoneIds = setOf(2)).normalized()
+        val ch900 = ChannelRecord(900, "DSW-HIGH", 438_875_000L, zoneIds = setOf(2)).normalized()
         val storedCh = linkedMapOf(
             0 to RadioWireCodec.encodeChannel(ch1),
-            1999 to RadioWireCodec.encodeChannel(ch2000),
+            899 to RadioWireCodec.encodeChannel(ch900),
         )
         var usedFrames = 0
         var firstUsedLen = 0
@@ -277,7 +277,7 @@ class RadioRepositoryTest {
             val got = repo.readChannels()
             assertEquals(3, usedFrames) // 0, 1880, 3760
             assertEquals(240, firstUsedLen) // matches real hardware probe USED(CH) -> len=240
-            assertEquals(listOf(1, 2000), got.map { it.index })
+            assertEquals(listOf(1, 900), got.map { it.index })
             assertEquals(setOf(1), got[0].zoneIds)
             assertEquals(setOf(2), got[1].zoneIds)
         }

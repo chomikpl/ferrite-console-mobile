@@ -162,9 +162,9 @@ private fun HeardTab(state: ConnectionUiState, vm: ConnectionViewModel) {
                 ) {
                     Text(
                         text = when (m) {
-                            AprsSortMode.RECENT -> "Czas"
-                            AprsSortMode.DISTANCE -> "Dyst."
-                            AprsSortMode.CALLSIGN -> "Znak"
+                            AprsSortMode.RECENT -> "Age"
+                            AprsSortMode.DISTANCE -> "Dist"
+                            AprsSortMode.CALLSIGN -> "Call"
                             AprsSortMode.TIMES_HEARD -> "Count"
                         },
                         fontSize = 11.sp,
@@ -191,7 +191,7 @@ private fun HeardTab(state: ConnectionUiState, vm: ConnectionViewModel) {
 private fun HeardRow(s: HeardStation, obsLat: Double, obsLon: Double) {
     val distText = if (s.hasPosition) {
         String.format(Locale.US, "%.1f km · %.0f°", AprsGeo.distanceKm(obsLat, obsLon, s.lat!!, s.lon!!), AprsGeo.bearingDeg(obsLat, obsLon, s.lat!!, s.lon!!))
-    } else "brak GPS"
+    } else "no GPS"
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
@@ -238,7 +238,7 @@ private fun MsgsTab(state: ConnectionUiState, vm: ConnectionViewModel, ready: Bo
                     OutlinedTextField(
                         value = to,
                         onValueChange = { to = it.uppercase().take(9) },
-                        label = { Text("Do (np. SP6ABC-7)") },
+                        label = { Text("To (e.g. W1AW-7)") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -259,12 +259,25 @@ private fun MsgsTab(state: ConnectionUiState, vm: ConnectionViewModel, ready: Bo
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf("QRV", "QTH", "73", "TEST").forEach { preset ->
+                        OutlinedButton(
+                            onClick = { text = preset },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(preset, fontSize = 10.sp)
+                        }
+                    }
+                }
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Messages (${state.aprsMessages.size})", style = MaterialTheme.typography.labelLarge)
             OutlinedButton(onClick = vm::markAprsMessagesRead, enabled = ready && !state.isBusy) {
-                Text("Oznacz przeczytane", fontSize = 11.sp)
+                Text("Mark all read", fontSize = 11.sp)
             }
         }
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {

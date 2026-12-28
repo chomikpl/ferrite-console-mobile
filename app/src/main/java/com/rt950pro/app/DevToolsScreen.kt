@@ -125,12 +125,12 @@ fun DevToolsScreen(vm: ConnectionViewModel) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        lang.tr("Pokaż surowe dane HEX w aplikacji", "Show raw HEX diagnostics across app"),
+                        "Show raw HEX diagnostics",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        lang.tr("Domyślnie wyłączone dla zwykłego użytkownika", "Off by default for normal users"),
+                        "Off by default. Enables raw TX/RX HEX logs across the app.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

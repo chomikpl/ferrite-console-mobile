@@ -181,11 +181,9 @@ private fun ToolsHubScreen(tab: ToolsTab, vm: ConnectionViewModel) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf(
-                ToolsTab.SAT to AppStrings.tabSat(lang),
-                ToolsTab.RF to AppStrings.tabRf(lang),
-                ToolsTab.BANDS to lang.tr("Pasma/Tryby", "Bands/Modes", "Диапазоны"),
+                ToolsTab.RADIO_SETTINGS to "Radio Settings",
+                ToolsTab.RF to "RF Tools",
                 ToolsTab.APRS to "APRS",
-                ToolsTab.SSTV to "SSTV TX",
             ).forEach { (t, label) ->
                 PillTab(label = label, selected = tab == t) {
                     vm.selectToolsTab(t)
@@ -194,11 +192,10 @@ private fun ToolsHubScreen(tab: ToolsTab, vm: ConnectionViewModel) {
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                ToolsTab.SAT -> SatScreen(vm)
+                ToolsTab.RADIO_SETTINGS -> RadioSettingsScreen(vm)
                 ToolsTab.RF -> ToolsScreen(vm)
-                ToolsTab.BANDS -> BandsModesScreen()
                 ToolsTab.APRS -> AprsScreen(vm)
-                ToolsTab.SSTV -> SstvScreen(vm)
+                ToolsTab.SAT, ToolsTab.BANDS, ToolsTab.SSTV -> RadioSettingsScreen(vm)
             }
         }
     }
@@ -209,6 +206,13 @@ private fun MoreContainerScreen(tab: MoreTab, vm: ConnectionViewModel) {
     val state by vm.ui.collectAsState()
     val lang = state.prefs.language
     Column(modifier = Modifier.fillMaxSize()) {
+        val pills = listOf(
+            MoreTab.SETTINGS to "App Settings",
+            MoreTab.CONNECTION to "Connection",
+            MoreTab.DEVICE to "Dev Tools",
+            MoreTab.LOGS to "Logs",
+            MoreTab.ABOUT to "Info",
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -216,13 +220,7 @@ private fun MoreContainerScreen(tab: MoreTab, vm: ConnectionViewModel) {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf(
-                MoreTab.SETTINGS to AppStrings.tabSettings(lang),
-                MoreTab.CONNECTION to AppStrings.tabConnection(lang),
-                MoreTab.DEVICE to AppStrings.tabDevice(lang),
-                MoreTab.LOGS to AppStrings.tabLogs(lang),
-                MoreTab.ABOUT to AppStrings.tabAbout(lang),
-            ).forEach { (t, label) ->
+            pills.forEach { (t, label) ->
                 PillTab(label = label, selected = tab == t) {
                     vm.selectMoreTab(t)
                 }
@@ -232,9 +230,8 @@ private fun MoreContainerScreen(tab: MoreTab, vm: ConnectionViewModel) {
             when (tab) {
                 MoreTab.SETTINGS -> SettingsBackupScreen(vm)
                 MoreTab.CONNECTION -> ConnectionScreen(vm)
-                MoreTab.DEVICE -> DeviceScreen(vm)
+                MoreTab.DEVICE, MoreTab.DEV_TOOLS -> DevToolsScreen(vm)
                 MoreTab.LOGS -> LogsScreen(vm)
-                MoreTab.DEV_TOOLS -> DevToolsScreen(vm)
                 MoreTab.ABOUT -> AboutScreen(vm)
             }
         }
@@ -251,11 +248,11 @@ private fun PillTab(
     Box(
         modifier = modifier
             .background(
-                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                 RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -332,7 +329,7 @@ private fun OnboardingDialog(lang: AppLanguage, onDone: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "2. Manage up to 4000 channels and 512 zones (max 256 ch/zone), with CTCSS/DCS, Undo/Redo, and bulk editing.",
+                    "2. Manage up to 1,000 channels and 100 zones (hard limit: 256 ch/zone), with CTCSS/DCS, Undo/Redo, and bulk editing.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(

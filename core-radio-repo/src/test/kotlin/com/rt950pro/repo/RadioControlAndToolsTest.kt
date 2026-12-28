@@ -56,7 +56,7 @@ class RadioControlAndToolsTest {
     @Test
     fun `humanizeStatus explains BAD_ARG BUSY NOT_AUTHORISED clearly`() {
         assertTrue(RadioControlCodec.humanizeStatus(Status.BAD_ARG).contains("BAD_ARG"))
-        assertTrue(RadioControlCodec.humanizeStatus(Status.BUSY).contains("zajęte"))
+        assertTrue(RadioControlCodec.humanizeStatus(Status.BUSY).contains("busy"))
         assertTrue(RadioControlCodec.humanizeStatus(Status.NOT_AUTHORISED).contains("PIN"))
         assertTrue(RadioControlCodec.humanizeStatus(Status.REFUSED, "PTT").startsWith("PTT:"))
     }

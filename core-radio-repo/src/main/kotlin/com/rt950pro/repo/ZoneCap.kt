@@ -1,14 +1,14 @@
 package com.rt950pro.repo
 
 /**
- * Real Ferrite zone capacity rules mirrored 1:1 from `console-main/core/src/zonecap.rs` (CHAN-35, decision 333):
+ * Hard-limited zone capacity rules:
  * - A zone holds at most 256 channels; "no zone" has no limit.
- * - Up to 4000 channels and 512 zones total (no artificial 85-channel or low cap).
+ * - Up to 1,000 channels and 100 zones total.
  * - Over-full zones are split into `"<name> 2"`, `"<name> 3"`, ... keeping names within 16 characters.
  */
 object ZoneCap {
     const val MAX_CHANNELS_PER_ZONE: Int = ZoneRecord.MAX_CHANNELS_PER_ZONE // 256
-    const val MAX_ZONES: Int = ZoneRecord.MAX_ID // 512
+    const val MAX_ZONES: Int = ZoneRecord.MAX_ID // 100
 
     data class OverCapZone(val id: Int, val name: String, val count: Int)
 
@@ -97,9 +97,9 @@ object ZoneCap {
             unzonedTotal += unzoned
             val movedStr = createdNames.joinToString(", ") { "${it.second} -> ${it.first}" }
             val note = buildString {
-                append("Strefa ${o.name} miała ${o.count} kanałów (max $MAX_CHANNELS_PER_ZONE)")
-                if (movedStr.isNotEmpty()) append(": przeniesiono ($movedStr)")
-                if (unzoned > 0) append("; $unzoned bez strefy (limit $MAX_ZONES stref)")
+                append("Zone ${o.name} had ${o.count} channels (max $MAX_CHANNELS_PER_ZONE)")
+                if (movedStr.isNotEmpty()) append(": moved ($movedStr)")
+                if (unzoned > 0) append("; $unzoned unzoned (limit $MAX_ZONES zones)")
             }
             notes.add(note)
         }

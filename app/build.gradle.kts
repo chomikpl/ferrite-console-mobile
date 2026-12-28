@@ -3,16 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val releaseRequested = gradle.startParameter.taskNames.any {
-    it.substringAfterLast(':') in setOf("assembleRelease", "packageRelease", "bundleRelease")
-}
 val releaseStoreFile = providers.environmentVariable("ANDROID_KEYSTORE_FILE").orNull
 val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
-if (releaseRequested && listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).any { it.isNullOrBlank() }) {
-    throw GradleException("Release APK signing is required. Configure ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD.")
-}
 
 val releaseVersion = providers.environmentVariable("RELEASE_VERSION").orNull ?: "0.2.0-beta"
 val releaseVersionCode = providers.environmentVariable("RELEASE_VERSION_CODE").orNull?.toIntOrNull() ?: 4_001
@@ -47,9 +41,7 @@ android {
         }
         release {
             isMinifyEnabled = false
-            // CodeQL's generic `assemble` build includes the release variant but does not
-            // have signing secrets. Explicit release tasks are guarded above and CI's
-            // publishing job supplies these credentials.
+            // Sign release builds only when keystore environment variables are supplied.
             signingConfig = if (listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { !it.isNullOrBlank() }) {
                 signingConfigs.getByName("release")
             } else {

@@ -3,6 +3,22 @@ package com.rt950pro.repo
 data class RadioSettingsProfile(
     val defaultPower: PowerLevel = PowerLevel.HIGH,
     val defaultSquelch: Int = 4,
+    val squelchMode: String = "CHIP",
+    val totSeconds: Int = 60,
+    val dualWatch: Boolean = true,
+    val beepEnabled: Boolean = true,
+    val backlightSeconds: Int = 15,
+    val backlightLevel: Int = 8,
+    val voxEnabled: Boolean = false,
+    val voxLevel: Int = 3,
+    val voxDelayMs: Int = 1000,
+    val busyChannelLockout: Boolean = false,
+    val batterySaveMode: String = "AUTO",
+    val scanMode: String = "TO",
+    val displayMode: String = "NAME",
+    val micGain: Int = 5,
+    val compander: Boolean = false,
+    val rogerToneIndex: Int = 0,
     val defaultStepIndex: Int = ChannelRecord.DEFAULT_STEP,
     val btRate: Int = 9_600,
     val endToneEnabled: Boolean = false,
@@ -69,6 +85,22 @@ object RadioBackupIo {
         sb.appendLine("  \"settings\": {")
         sb.appendLine("    \"defaultPower\": \"${backup.settings.defaultPower.name}\",")
         sb.appendLine("    \"defaultSquelch\": ${backup.settings.defaultSquelch},")
+        sb.appendLine("    \"squelchMode\": \"${esc(backup.settings.squelchMode)}\",")
+        sb.appendLine("    \"totSeconds\": ${backup.settings.totSeconds},")
+        sb.appendLine("    \"dualWatch\": ${backup.settings.dualWatch},")
+        sb.appendLine("    \"beepEnabled\": ${backup.settings.beepEnabled},")
+        sb.appendLine("    \"backlightSeconds\": ${backup.settings.backlightSeconds},")
+        sb.appendLine("    \"backlightLevel\": ${backup.settings.backlightLevel},")
+        sb.appendLine("    \"voxEnabled\": ${backup.settings.voxEnabled},")
+        sb.appendLine("    \"voxLevel\": ${backup.settings.voxLevel},")
+        sb.appendLine("    \"voxDelayMs\": ${backup.settings.voxDelayMs},")
+        sb.appendLine("    \"busyChannelLockout\": ${backup.settings.busyChannelLockout},")
+        sb.appendLine("    \"batterySaveMode\": \"${esc(backup.settings.batterySaveMode)}\",")
+        sb.appendLine("    \"scanMode\": \"${esc(backup.settings.scanMode)}\",")
+        sb.appendLine("    \"displayMode\": \"${esc(backup.settings.displayMode)}\",")
+        sb.appendLine("    \"micGain\": ${backup.settings.micGain},")
+        sb.appendLine("    \"compander\": ${backup.settings.compander},")
+        sb.appendLine("    \"rogerToneIndex\": ${backup.settings.rogerToneIndex},")
         sb.appendLine("    \"defaultStepIndex\": ${backup.settings.defaultStepIndex},")
         sb.appendLine("    \"btRate\": ${backup.settings.btRate},")
         sb.appendLine("    \"endToneEnabled\": ${backup.settings.endToneEnabled},")
@@ -106,7 +138,23 @@ object RadioBackupIo {
             defaultPower = strField(json, "defaultPower")
                 ?.let { p -> PowerLevel.entries.firstOrNull { it.name.equals(p, true) } }
                 ?: PowerLevel.HIGH,
-            defaultSquelch = (intField(json, "defaultSquelch") ?: 4).coerceIn(0, 10),
+            defaultSquelch = (intField(json, "defaultSquelch") ?: 4).coerceIn(0, 9),
+            squelchMode = strField(json, "squelchMode")?.uppercase()?.takeIf { it == "CHIP" || it == "SOFTWARE" } ?: "CHIP",
+            totSeconds = (intField(json, "totSeconds") ?: 60).coerceIn(0, 300),
+            dualWatch = boolField(json, "dualWatch") ?: true,
+            beepEnabled = boolField(json, "beepEnabled") ?: true,
+            backlightSeconds = (intField(json, "backlightSeconds") ?: 15).coerceIn(0, 300),
+            backlightLevel = (intField(json, "backlightLevel") ?: 8).coerceIn(1, 10),
+            voxEnabled = boolField(json, "voxEnabled") ?: false,
+            voxLevel = (intField(json, "voxLevel") ?: 3).coerceIn(1, 9),
+            voxDelayMs = (intField(json, "voxDelayMs") ?: 1000).coerceIn(300, 3000),
+            busyChannelLockout = boolField(json, "busyChannelLockout") ?: false,
+            batterySaveMode = strField(json, "batterySaveMode")?.uppercase()?.takeIf { it in setOf("OFF", "AUTO", "1:2", "1:4") } ?: "AUTO",
+            scanMode = strField(json, "scanMode")?.uppercase()?.takeIf { it in setOf("TO", "CO", "SE") } ?: "TO",
+            displayMode = strField(json, "displayMode")?.uppercase()?.takeIf { it in setOf("NAME", "FREQ", "CH") } ?: "NAME",
+            micGain = (intField(json, "micGain") ?: 5).coerceIn(0, 9),
+            compander = boolField(json, "compander") ?: false,
+            rogerToneIndex = (intField(json, "rogerToneIndex") ?: 0).coerceIn(0, 5),
             defaultStepIndex = (intField(json, "defaultStepIndex") ?: ChannelRecord.DEFAULT_STEP).coerceIn(0, 13),
             btRate = intField(json, "btRate")?.takeIf { it == 9_600 || it == 115_200 } ?: 9_600,
             endToneEnabled = boolField(json, "endToneEnabled") ?: false,
@@ -147,15 +195,15 @@ object RadioBackupIo {
         val tleChanged = current.tleText.trim() != incoming.tleText.trim()
 
         val details = mutableListOf<String>()
-        if (addedCh.isNotEmpty()) details.add("+${addedCh.size} nowych kanałów: ${addedCh.sorted().take(6).joinToString(",")}")
-        if (removedCh.isNotEmpty()) details.add("-${removedCh.size} usuniętych kanałów: ${removedCh.sorted().take(6).joinToString(",")}")
-        if (changedCh.isNotEmpty()) details.add("~${changedCh.size} zmienionych kanałów: ${changedCh.sorted().take(6).joinToString(",")}")
-        if (addedZ.isNotEmpty()) details.add("+${addedZ.size} nowych stref")
-        if (removedZ.isNotEmpty()) details.add("-${removedZ.size} usuniętych stref")
-        if (changedZ.isNotEmpty()) details.add("~${changedZ.size} zmienionych stref")
-        if (aprsChanged) details.add("Profil APRS zmieniony (${current.aprs.callsign} -> ${incoming.aprs.callsign})")
-        if (settingsChanged) details.add("Ustawienia radia zmienione (BT=${incoming.settings.btRate}, SQ=${incoming.settings.defaultSquelch})")
-        if (tleChanged) details.add("Zestaw TLE zmieniony")
+        if (addedCh.isNotEmpty()) details.add("+${addedCh.size} added channels: ${addedCh.sorted().take(6).joinToString(",")}")
+        if (removedCh.isNotEmpty()) details.add("-${removedCh.size} removed channels: ${removedCh.sorted().take(6).joinToString(",")}")
+        if (changedCh.isNotEmpty()) details.add("~${changedCh.size} changed channels: ${changedCh.sorted().take(6).joinToString(",")}")
+        if (addedZ.isNotEmpty()) details.add("+${addedZ.size} added zones")
+        if (removedZ.isNotEmpty()) details.add("-${removedZ.size} removed zones")
+        if (changedZ.isNotEmpty()) details.add("~${changedZ.size} changed zones")
+        if (aprsChanged) details.add("APRS profile changed (${current.aprs.callsign} -> ${incoming.aprs.callsign})")
+        if (settingsChanged) details.add("Radio settings changed (BT=${incoming.settings.btRate}, SQ=${incoming.settings.defaultSquelch}, ${incoming.settings.squelchMode})")
+        if (tleChanged) details.add("TLE data changed")
 
         return BackupDiff(
             addedChannels = addedCh.size,

@@ -1,9 +1,9 @@
 package com.rt950pro.app
 
-/** Localized copy for the shared navigation and common application workflows. */
+/** English-only copy helper (Polish & Russian removed for clean English UI). */
 fun AppLanguage.tr(pl: String, en: String, ru: String): String = en
 
-/** Backwards-compatible helper for callers that do not yet provide Russian copy. */
+/** Backwards-compatible helper. */
 fun AppLanguage.tr(pl: String, en: String): String = en
 
 object AppStrings {

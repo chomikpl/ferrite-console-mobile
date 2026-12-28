@@ -28,11 +28,15 @@ class RadioRepository(
     private val isBle: Boolean = true,
     /** BLE notification delivery varies across Android stacks; keep reads patient and bounded. */
     private val readTimeoutMs: Long = 12_000,
-    private val writeTimeoutMs: Long = 6_000,
+    private val writeTimeoutMs: Long = 8_000,
     private val channelReadBatchSize: Int = 5,
     private val zoneReadBatchSize: Int = 8,
     private val helloInfoProvider: () -> HelloResult? = { null },
     private val onDiagnosticLog: (String) -> Unit = {},
+    /** Maximum codeplug channel reads per second (auto-throttled on timeout). */
+    private val maxChannelReadsPerSecond: Int = 25,
+    /** Maximum codeplug channel writes per second. */
+    private val maxChannelWritesPerSecond: Int = 15,
 ) {
     fun assertFeatureAllowedOverTransport(feature: String) {
         if (!isBle) return
@@ -62,7 +66,11 @@ class RadioRepository(
      * Fetches the exact list of occupied 0-based wire indices for [what] using paginated `USED` (0x15).
      * For 4000 channels this takes 3 frames (`first = 0, 1880, 3760`).
      */
-    suspend fun readUsedIndices(what: Int, whatName: String = "WHAT_$what"): Pair<Int, List<Int>> {
+    suspend fun readUsedIndices(
+        what: Int,
+        whatName: String = "WHAT_$what",
+        onPage: (pages: Int, found: Int, total: Int) -> Unit = { _, _, _ -> },
+    ): Pair<Int, List<Int>> {
         ensureReady()
         val present = mutableListOf<Int>()
         var first = 0
@@ -85,6 +93,7 @@ class RadioRepository(
                     present.addAll(page.presentIndices)
                     pages++
                     onDiagnosticLog("USED RX: page=$pages total=$total first=${page.firstIndex} found=${page.presentIndices.size} bytes=${resp.payload.size}")
+                    onPage(pages, present.size, total)
                     if (page.nextIndex <= first) break
                     first = page.nextIndex
                 }
@@ -127,6 +136,7 @@ class RadioRepository(
         var peakChPerSec: Double = 0.0,
         var lastTickNs: Long = startedNs,
         var lastTickCount: Int = 0,
+        var nextBatchAllowedNs: Long = startedNs,
     )
 
     suspend fun readChannels(
@@ -145,7 +155,7 @@ class RadioRepository(
             currentChunk = channelReadBatchSize.coerceIn(1, 0xFFFF),
         )
 
-        if (!prepareChannelReadRange(state, useUsedBitmap)) {
+        if (!prepareChannelReadRange(state, useUsedBitmap, onProgress)) {
             lastReadStats = TransferStats(timestampMs = System.currentTimeMillis())
             return emptyList()
         }
@@ -160,9 +170,16 @@ class RadioRepository(
         return state.result.values.sortedBy { it.index }
     }
 
-    private suspend fun prepareChannelReadRange(state: ChannelReadState, useUsedBitmap: Boolean): Boolean {
+    private suspend fun prepareChannelReadRange(
+        state: ChannelReadState,
+        useUsedBitmap: Boolean,
+        onProgress: (TransactionProgress) -> Unit,
+    ): Boolean {
         if (useUsedBitmap) {
-            val (totalSlots, usedIndices) = readUsedIndices(Link.What.CHANNEL, "CHANNEL")
+            onProgress(TransactionProgress(TxStage.VERIFY_READ, 0, 1, "Discovering channels (USED)…"))
+            val (totalSlots, usedIndices) = readUsedIndices(Link.What.CHANNEL, "CHANNEL") { page, found, total ->
+                onProgress(TransactionProgress(TxStage.VERIFY_READ, page, (page + 1), "Channel bitmap page $page ($found found / $total slots)…"))
+            }
             val endLimit = state.startWireIndex + state.maxCount
             val inRange = usedIndices.filter { it in state.startWireIndex until endLimit }
             if (inRange.isEmpty()) {
@@ -173,6 +190,7 @@ class RadioRepository(
             state.usedFilter = inRange.toHashSet()
             state.cursor = inRange.first()
             state.endExclusive = inRange.last() + 1
+            onProgress(TransactionProgress(TxStage.VERIFY_READ, 0, inRange.size, "Reading ${inRange.size} channels…"))
         } else {
             state.cursor = state.startWireIndex
             state.endExclusive = state.startWireIndex + state.maxCount
@@ -202,6 +220,8 @@ class RadioRepository(
         state: ChannelReadState,
         onProgress: (TransactionProgress) -> Unit,
     ): Boolean {
+        delayUntil(state.nextBatchAllowedNs)
+        val batchStartedNs = System.nanoTime()
         val spanCount = minOf(state.endExclusive - state.cursor, 0xFFFF)
         // Keep each response bounded even when USED gave us a sparse bitmap. Requesting the
         // whole occupied span can produce a multi-kilobyte reply that a BLE UART cannot drain
@@ -241,6 +261,7 @@ class RadioRepository(
                 state.currentChunk = next
                 onDiagnosticLog("READ_MANY timeout at ${state.cursor} (batch=$reqCount); retrying same range with batch=$next")
                 onProgress(TransactionProgress(TxStage.VERIFY_READ, state.result.size, state.result.size + 1, "Radio response timed out; retrying with smaller batches…"))
+                kotlinx.coroutines.delay(100L)
                 return readNextChannelBatch(state, onProgress)
             }
             throw t
@@ -250,7 +271,16 @@ class RadioRepository(
         val rxHex = resp.payload.toHexBrief()
 
         return when (val st = resp.status ?: Status.BAD_FRAME) {
-            Status.OK -> handleChannelBatchOk(state, resp.rest, rxHex, diagBase, onProgress)
+            Status.OK -> {
+                val countBefore = state.result.size
+                val shouldContinue = handleChannelBatchOk(state, resp.rest, rxHex, diagBase, onProgress)
+                val recordsRead = (state.result.size - countBefore).coerceAtLeast(0)
+                if (recordsRead > 0) {
+                    state.nextBatchAllowedNs = batchStartedNs + recordsRead.toLong() * 1_000_000_000L /
+                        maxChannelReadsPerSecond.coerceAtLeast(1)
+                }
+                shouldContinue
+            }
             Status.BAD_ARG -> {
                 state.errorCount++
                 val diag = diagBase.copy(responseHex = rxHex, statusName = st.name)
@@ -486,6 +516,9 @@ class RadioRepository(
 
     suspend fun readCodeplug(onProgress: (TransactionProgress) -> Unit = {}): RadioCodeplug {
         val zones = readZones(onProgress = onProgress)
+        onProgress(TransactionProgress(TxStage.VERIFY_READ, zones.size, zones.size.coerceAtLeast(1), "Read ${zones.size} zones. Preparing channel read…"))
+        // Allow BT513 UART buffer to settle after the final ZONE reply before querying USED(CHANNEL).
+        kotlinx.coroutines.delay(80L)
         val channels = readChannels(onProgress = onProgress)
         return hydrateZoneMembership(channels, zones)
     }
@@ -535,6 +568,7 @@ class RadioRepository(
         var writeErrors: Int = 0,
         var bytesTransferred: Long = 0L,
         var framesTransferred: Int = 0,
+        var nextChannelWriteAllowedNs: Long = startedNs,
     ) {
         val totalRecords: Int get() = normZones.size + normChannels.size
         val totalWriteSteps: Int get() = 2 + zBatches.size + chBatches.size
@@ -702,6 +736,9 @@ class RadioRepository(
         batch: RadioWireCodec.WriteBatch,
         label: String,
     ): Int {
+        val isChannelBatch = batch.payload.firstOrNull()?.toInt()?.and(0xFF) == Link.What.CHANNEL
+        if (isChannelBatch) delayUntil(state.nextChannelWriteAllowedNs)
+        val batchStartedNs = System.nanoTime()
         state.bytesTransferred += batch.payload.size + 4
         state.framesTransferred++
         val resp = session.request(
@@ -714,11 +751,22 @@ class RadioRepository(
         state.framesTransferred++
         val applied = resp.rest.getOrNull(0)?.toInt()?.and(0xFF) ?: 0
         checkWriteStatus(resp.status, "$label, applied=$applied/${batch.wireIndices.size}", resp.rest)
+        if (isChannelBatch && batch.wireIndices.isNotEmpty()) {
+            state.nextChannelWriteAllowedNs = batchStartedNs + batch.wireIndices.size.toLong() * 1_000_000_000L /
+                maxChannelWritesPerSecond.coerceAtLeast(1)
+        }
         if (applied < batch.wireIndices.size) {
             val unapplied = batch.wireIndices.drop(applied).joinToString(",") { "#${it + 1}" }
             onDiagnosticLog("WRITE_MANY partial apply: $label unapplied=[$unapplied]")
         }
         return applied
+    }
+
+    private suspend fun delayUntil(deadlineNs: Long) {
+        val remainingNs = deadlineNs - System.nanoTime()
+        if (remainingNs > 0L) {
+            kotlinx.coroutines.delay((remainingNs + 999_999L) / 1_000_000L)
+        }
     }
 
     private fun buildWriteBatchProgress(

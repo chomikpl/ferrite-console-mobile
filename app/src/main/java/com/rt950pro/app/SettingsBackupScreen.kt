@@ -125,22 +125,9 @@ fun SettingsBackupScreen(vm: ConnectionViewModel) {
                         ) { Text(lbl, fontSize = 12.sp, color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) }
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        AppLanguage.EN to "English",
-                        AppLanguage.PL to "English",
-                        AppLanguage.RU to "Русский",
-                    ).forEach { (l, lbl) ->
-                        val sel = state.prefs.language == l
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                                .clickable { vm.setLanguage(l) }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) { Text(lbl, fontSize = 12.sp, color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) }
-                    }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Language", style = MaterialTheme.typography.bodyMedium)
+                    Text("English", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(AppStrings.autoReconnect(lang), style = MaterialTheme.typography.bodyMedium)
@@ -201,13 +188,17 @@ fun SettingsBackupScreen(vm: ConnectionViewModel) {
             }
         }
 
-        // Editable parameters
+        // Editable internal radio parameters (FerriteFW profile / backup)
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(lang.tr("Parametry domyślne (profil / backup)", "Default parameters (profile / backup)", "Параметры по умолчанию"), style = MaterialTheme.typography.titleSmall)
+                Text("Radio Settings moved to Tools → Radio Settings", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { vm.selectToolsTab(ToolsTab.RADIO_SETTINGS) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open Radio Settings", fontSize = 12.sp)
+                }
+                Text(lang.tr("Moc domyślna", "Default TX power", "Мощность TX"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PowerLevel.entries.forEach { p ->
                         val sel = state.settings.defaultPower == p
@@ -223,6 +214,60 @@ fun SettingsBackupScreen(vm: ConnectionViewModel) {
                             Text(p.name, fontSize = 12.sp, color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
                         }
                     }
+                }
+                Text(lang.tr("Tryb blokady szumów (FerriteFW)", "Squelch mode (FerriteFW)", "Режим шумоподавления"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("CHIP" to "Chip (default)", "SOFTWARE" to "Software").forEach { (mode, label) ->
+                        val sel = state.settings.squelchMode == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(
+                                    if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                    RoundedCornerShape(8.dp),
+                                )
+                                .clickable { vm.updateSettings(state.settings.copy(squelchMode = mode)) }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(label, fontSize = 11.sp, color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(lang.tr("Poziom SQL", "Squelch level", "Уровень SQL"), style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(onClick = { vm.updateSettings(state.settings.copy(defaultSquelch = (state.settings.defaultSquelch - 1).coerceAtLeast(0))) }) { Text("−") }
+                        Text("${state.settings.defaultSquelch}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                        OutlinedButton(onClick = { vm.updateSettings(state.settings.copy(defaultSquelch = (state.settings.defaultSquelch + 1).coerceAtMost(9))) }) { Text("+") }
+                    }
+                }
+                Text("TOT (timeout timer)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(0 to "Off", 30 to "30s", 60 to "60s", 120 to "120s", 180 to "180s").forEach { (sec, label) ->
+                        val sel = state.settings.totSeconds == sec
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(
+                                    if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                    RoundedCornerShape(6.dp),
+                                )
+                                .clickable { vm.updateSettings(state.settings.copy(totSeconds = sec)) }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(label, fontSize = 10.sp, color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Dual watch", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = state.settings.dualWatch, onCheckedChange = { vm.updateSettings(state.settings.copy(dualWatch = it)) })
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Keypad beep", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = state.settings.beepEnabled, onCheckedChange = { vm.updateSettings(state.settings.copy(beepEnabled = it)) })
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("End tone (Roger beep)", style = MaterialTheme.typography.bodyMedium)
@@ -257,7 +302,7 @@ fun SettingsBackupScreen(vm: ConnectionViewModel) {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { vm.selectMoreTab(MoreTab.DEV_TOOLS) },
+                .clickable { vm.selectMoreTab(MoreTab.DEVICE) },
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
             Row(

@@ -126,7 +126,7 @@ data class ChannelRecord(
 
     companion object {
         const val MIN_INDEX: Int = 1
-        const val MAX_INDEX: Int = 4000
+        const val MAX_INDEX: Int = 1000
         const val MAX_NAME_LEN: Int = 16
         const val MIN_FREQ_HZ: Long = 100_000L
         const val MAX_FREQ_HZ: Long = 1_300_000_000L
@@ -158,7 +158,7 @@ data class ZoneRecord(
 
     companion object {
         const val MIN_ID: Int = 1
-        const val MAX_ID: Int = 512
+        const val MAX_ID: Int = 100
         const val MAX_NAME_LEN: Int = 16
         const val MAX_CHANNELS_PER_ZONE: Int = 256
     }

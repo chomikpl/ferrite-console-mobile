@@ -21,14 +21,14 @@ class BandProfilesAndLargeScaleTest {
                 modulation = if (i % 2 == 0) Modulation.FM else Modulation.NFM,
                 rxTone = if (i % 4 == 0) SquelchTone.Ctcss(885) else SquelchTone.None,
                 txTone = if (i % 6 == 0) SquelchTone.Dcs(23, inverted = i % 12 == 0) else SquelchTone.None,
-                zoneIds = setOf(if (i <= 250) 1 else 2),
+                zoneIds = setOf(((i - 1) / 100) + 1),
             ).normalized()
         }
         val cp = RadioCodeplug(
             channels = channels,
-            zones = listOf(ZoneRecord(1, "Zone 1"), ZoneRecord(2, "Zone 2")),
+            zones = (1..5).map { ZoneRecord(it, "Zone $it") },
         )
-        assertTrue(ZoneCap.findOverCapZones(cp).isEmpty(), "250 per zone fits 256 cap")
+        assertTrue(ZoneCap.findOverCapZones(cp).isEmpty(), "100 per zone fits 100 hard limit")
 
         val csv = CodeplugIo.exportCsv(cp)
         val csvIn = CodeplugIo.importCsv(csv)

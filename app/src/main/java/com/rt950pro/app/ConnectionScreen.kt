@@ -141,8 +141,8 @@ fun ConnectionScreen(vm: ConnectionViewModel = viewModel()) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Historia połączeń", style = MaterialTheme.typography.titleSmall)
-                        TextButton(onClick = vm::clearConnectionHistory) { Text("Wyczyść", fontSize = 11.sp) }
+                        Text("Connection history", style = MaterialTheme.typography.titleSmall)
+                        TextButton(onClick = vm::clearConnectionHistory) { Text("Clear", fontSize = 11.sp) }
                     }
                     state.prefs.history.take(5).forEach { h ->
                         Row(
@@ -257,7 +257,7 @@ private fun ModeAndBleSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Symuluj blokadę PIN (AUTH)", style = MaterialTheme.typography.bodyMedium)
+                        Text("Simulate PIN lock (AUTH)", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             "Mock PIN: 1234",
                             style = MaterialTheme.typography.bodySmall,
@@ -277,9 +277,9 @@ private fun ModeAndBleSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Symuluj błąd read-back verify", style = MaterialTheme.typography.bodyMedium)
+                            Text("Simulate read-back verify mismatch", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "Test modalu niezgodności (1× zmiana mocy)",
+                                "Test mismatch dialog (1x power change)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -318,9 +318,9 @@ private fun ModeAndBleSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Pokaż wszystkie BLE", style = MaterialTheme.typography.bodyMedium)
+                        Text("Show all BLE devices", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Domyślny filtr: tylko WALKIE-TALKIE",
+                            "Default filter: WALKIE-TALKIE only",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -342,10 +342,10 @@ private fun ModeAndBleSection(
                     Text(
                         text = when {
                             state.isScanning && hiddenCount > 0 ->
-                                "Nie znaleziono WALKIE-TALKIE (ukryto $hiddenCount innych BLE). Włącz „Pokaż wszystkie BLE”, aby zobaczyć pełne nazwy reklamowane."
-                            state.isScanning -> "Szukanie urządzeń radiowych BLE..."
-                            hiddenCount > 0 -> "Ukryto $hiddenCount innych urządzeń BLE. Włącz „Pokaż wszystkie BLE” lub skanuj ponownie."
-                            else -> "Brak urządzeń. Naciśnij „Skanuj BLE”."
+                                "No WALKIE-TALKIE found ($hiddenCount other BLE hidden). Enable \"Show all BLE\" to inspect advertised names."
+                            state.isScanning -> "Scanning for BLE radios..."
+                            hiddenCount > 0 -> "$hiddenCount other BLE devices hidden. Enable \"Show all BLE\" or scan again."
+                            else -> "No devices found. Tap \"Scan BLE\"."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -378,9 +378,9 @@ private fun ModeAndBleSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Optional FF31 115200 bps unlock", style = MaterialTheme.typography.bodyMedium)
+                            Text("FF31 115200 bps fast mode (optional)", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "Eksperymentalna flaga (domyślnie OFF)",
+                                "Default OFF (uses reliable 9600 bps). Enable only if your radio supports FF31.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

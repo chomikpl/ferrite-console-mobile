@@ -93,7 +93,7 @@ enum class BleReadCheckStatus { IDLE, RUNNING, OK, DEGRADED, FAILED }
 
 enum class AppRoute { CHANNELS, ZONES, BACKUPS, TOOLS_HUB, MORE }
 
-enum class ToolsTab { SAT, RF, BANDS, APRS, SSTV }
+enum class ToolsTab { RADIO_SETTINGS, SAT, RF, BANDS, APRS, SSTV }
 
 enum class MoreTab { SETTINGS, CONNECTION, DEVICE, LOGS, DEV_TOOLS, ABOUT }
 
@@ -161,7 +161,7 @@ data class ConnectionUiState(
     val dismissedUpdateTag: String? = null,
     val updateCheckError: String? = null,
     val route: AppRoute = AppRoute.CHANNELS,
-    val toolsTab: ToolsTab = ToolsTab.SAT,
+    val toolsTab: ToolsTab = ToolsTab.RADIO_SETTINGS,
     val mode: TransportMode = TransportMode.BLE,
     val hasBlePermission: Boolean = false,
     val bluetoothEnabled: Boolean = false,
@@ -1288,13 +1288,12 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                 val session = FerriteSession(
                     transport = loggingTransport,
                     scope = viewModelScope,
-                    // BLE GATT notification timing varies across Android stacks; allow a full
-                    // 12 seconds for session requests, matching repository read deadlines.
                     config = SessionConfig(
-                        defaultTimeoutMs = if (snapshot.mode == TransportMode.BLE) 12_000 else 2_500,
-                        maxRetries = if (snapshot.mode == TransportMode.BLE) 4 else 2,
-                        busyBackoffMs = 180,
-                        pendingBackoffMs = 240,
+                        // Reliable BLE deadlines with automatic retries for steady reads/writes.
+                        defaultTimeoutMs = if (snapshot.mode == TransportMode.BLE) 10_000 else 2_500,
+                        maxRetries = if (snapshot.mode == TransportMode.BLE) 3 else 2,
+                        busyBackoffMs = 200,
+                        pendingBackoffMs = 300,
                     ),
                 )
                 val repo = RadioRepository(
@@ -1487,12 +1486,12 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                         _ui.update { it.copy(currentRate = rate) }
                         appendLog(LogTag.BLE, if (fast) "Automatic BLE baud: 115200 bps (FF31 available)." else "FF31 high-speed negotiation failed; using 9600 bps.")
                     }
-                    refreshDeviceInfo()
                     if (autoAfterConnect) {
-                        showToast("Session ready (${res.version ?: "Ferrite"})")
+                        showToast("Session ready (${res.version ?: "Ferrite"}) — reading radio data")
                     }
+                    readAllOnConnect()
                 } else if (session.state == SessionState.NEEDS_AUTH && autoAfterConnect) {
-                    showToast("Radio wymaga PIN (AUTH)")
+                    showToast("Radio requires PIN (AUTH)")
                 }
             } catch (t: Throwable) {
                 val detail = t.message ?: t::class.simpleName ?: "Unknown error"
@@ -1519,8 +1518,8 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
         val session = activeSession ?: return
         val pin = _ui.value.pinInput
         if (pin.length !in 4..6) {
-            appendLog(LogTag.ERR, "PIN musi mieć 4–6 cyfr ASCII.")
-            _ui.update { it.copy(statusBanner = "PIN musi mieć 4–6 cyfr.") }
+            appendLog(LogTag.ERR, "PIN must be 4-6 ASCII digits.")
+            _ui.update { it.copy(statusBanner = "PIN must be 4-6 digits.") }
             return
         }
         viewModelScope.launch {
@@ -1731,21 +1730,34 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
         val res = ChannelGenerator.generate(spec, _ui.value.channels)
         if (res.error != null) return res.error!!
         if (res.generated.isEmpty()) return "No new channels generated (${res.skippedDuplicates} duplicates skipped)."
-        pushUndoSnapshot("Generate ${res.generated.size} channels")
+        val currentTotal = _ui.value.channels.size
+        val remainingSlots = (ChannelRecord.MAX_INDEX - currentTotal).coerceAtLeast(0)
+        if (remainingSlots == 0) {
+            val msg = "Hard limit reached: max ${ChannelRecord.MAX_INDEX} channels."
+            showToast(msg)
+            return msg
+        }
+        val accepted = res.generated.take(remainingSlots)
+        val dropped = res.generated.size - accepted.size
+        pushUndoSnapshot("Generate ${accepted.size} channels")
         _ui.update { st ->
-            val merged = (st.channels + res.generated).sortedBy { it.index }
+            val merged = (st.channels + accepted).sortedBy { it.index }
             val hydrated = RadioRepository.hydrateZoneMembership(merged, st.zones)
             refreshHistoryLabels(
                 st.copy(
                     channels = hydrated.channels,
                     zones = hydrated.zones,
                     unsavedChannelChanges = countUnsaved(hydrated.channels, hydrated.zones),
-                    channelsBanner = "Generated ${res.generated.size} channel(s) (${res.skippedDuplicates} duplicates skipped).",
+                    channelsBanner = "Generated ${accepted.size} channel(s)" +
+                        (if (dropped > 0) " ($dropped dropped: ${ChannelRecord.MAX_INDEX} ch limit)" else "") +
+                        " (${res.skippedDuplicates} duplicates skipped).",
                 ),
             )
         }
-        showToast("Generated ${res.generated.size} channels")
-        return "Generated ${res.generated.size} channels (${res.skippedDuplicates} duplicates skipped)."
+        showToast("Generated ${accepted.size} channels")
+        return "Generated ${accepted.size} channels" +
+            (if (dropped > 0) " ($dropped capped at ${ChannelRecord.MAX_INDEX})" else "") +
+            " (${res.skippedDuplicates} duplicates skipped)."
     }
 
     fun bulkRemoveChannelsFromZone(indices: Set<Int>, zoneId: Int) {
@@ -1777,7 +1789,13 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
         val t0 = System.currentTimeMillis()
         val result = if (isJson) CodeplugIo.importJson(raw) else CodeplugIo.importCsv(raw)
         val durMs = System.currentTimeMillis() - t0
-        val cp = result.codeplug
+        val rawCp = result.codeplug
+        val cappedChannels = rawCp.channels.take(ChannelRecord.MAX_INDEX)
+        val cappedZones = rawCp.zones.take(ZoneRecord.MAX_ID)
+        val cp = if (cappedChannels.size < rawCp.channels.size || cappedZones.size < rawCp.zones.size) {
+            RadioRepository.hydrateZoneMembership(cappedChannels, cappedZones)
+        } else rawCp
+        val wasCapped = cappedChannels.size < rawCp.channels.size || cappedZones.size < rawCp.zones.size
         if (cp.channels.isEmpty() && result.hasErrors) {
             _ui.update {
                 it.copy(
@@ -1799,21 +1817,24 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                         lastImportErrors = result.errors,
                         commMetrics = it.commMetrics.copy(lastImportDurationMs = durMs),
                         unsavedChannelChanges = countUnsaved(cp.channels, if (cp.zones.isNotEmpty()) cp.zones else it.zones),
-                        channelsBanner = "Imported ${cp.channels.size} channels (${durMs} ms, errors=${result.errors.size}).",
+                        channelsBanner = "Imported ${cp.channels.size} channels (${durMs} ms, errors=${result.errors.size})" +
+                            (if (wasCapped) " [hard-capped at ${ChannelRecord.MAX_INDEX} ch / ${ZoneRecord.MAX_ID} z]" else "") + ".",
                     ),
                 )
             }
         } else {
             val existing = RadioCodeplug(_ui.value.channels, _ui.value.zones)
             val report = CodeplugIo.mergeCodeplugs(existing, cp, strategy)
+            val mergedCh = report.codeplug.channels.take(ChannelRecord.MAX_INDEX)
+            val mergedZ = report.codeplug.zones.take(ZoneRecord.MAX_ID)
             _ui.update {
                 refreshHistoryLabels(
                     it.copy(
-                        channels = report.codeplug.channels,
-                        zones = report.codeplug.zones,
+                        channels = mergedCh,
+                        zones = mergedZ,
                         lastImportErrors = result.errors,
                         commMetrics = it.commMetrics.copy(lastImportDurationMs = durMs),
-                        unsavedChannelChanges = countUnsaved(report.codeplug.channels, report.codeplug.zones),
+                        unsavedChannelChanges = countUnsaved(mergedCh, mergedZ),
                         channelsBanner = "Merged: +${report.added} added, ~${report.overwritten} overwritten, ${report.skipped} skipped, ${report.renumbered} renumbered (${durMs} ms).",
                     ),
                 )
@@ -1861,16 +1882,75 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun createNamedBackup(name: String) {
+    fun createNamedBackup(name: String, notes: String = "") {
         val st = _ui.value
         val json = RadioBackupIo.exportJson(currentBackup())
-        backupStore.save(name, json, st.channels.size, st.zones.size, isAuto = false)
+        backupStore.save(
+            name = name,
+            jsonPayload = json,
+            channelCount = st.channels.size,
+            zoneCount = st.zones.size,
+            isAuto = false,
+            aprsCallsign = st.aprsProfile.callsign,
+            notes = notes,
+        )
         _ui.update { it.copy(savedBackups = backupStore.list()) }
         showToast("Backup saved: $name")
     }
 
     fun renameSavedBackup(id: String, newName: String) {
         _ui.update { it.copy(savedBackups = backupStore.rename(id, newName)) }
+    }
+
+    fun updateSavedBackupNotes(id: String, notes: String) {
+        _ui.update { it.copy(savedBackups = backupStore.updateNotes(id, notes)) }
+    }
+
+    fun togglePinSavedBackup(id: String) {
+        _ui.update { it.copy(savedBackups = backupStore.togglePin(id)) }
+    }
+
+    fun duplicateSavedBackup(id: String) {
+        val copy = backupStore.duplicate(id)
+        if (copy != null) {
+            _ui.update { it.copy(savedBackups = backupStore.list()) }
+            showToast("Backup duplicated: ${copy.name}")
+        }
+    }
+
+    fun previewSavedBackupDiff(id: String) {
+        val raw = backupStore.readPayload(id) ?: run {
+            showToast("Backup file not found")
+            return
+        }
+        RadioBackupIo.importJson(raw)
+            .onSuccess { incoming ->
+                val diff = RadioBackupIo.computeBackupDiff(currentBackup(), incoming)
+                _ui.update {
+                    it.copy(
+                        pendingBackupImport = incoming,
+                        pendingBackupDiff = diff,
+                    )
+                }
+            }
+            .onFailure { showToast("Backup parse error: ${it.message}") }
+    }
+
+    fun exportSavedBackupToUri(id: String, uri: Uri) {
+        val raw = backupStore.readPayload(id) ?: run {
+            showToast("Backup file not found")
+            return
+        }
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                        it.write(raw)
+                    } != null
+                }.getOrDefault(false)
+            }
+            showToast(if (ok) "Backup exported to JSON" else "Failed to export backup")
+        }
     }
 
     fun deleteSavedBackup(id: String) {
@@ -1883,19 +1963,24 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
             showToast("Backup file not found")
             return
         }
+        val meta = _ui.value.savedBackups.firstOrNull { it.id == id }
         RadioBackupIo.importJson(raw)
             .onSuccess { b ->
-                pushUndoSnapshot()
+                recordAutoBackup("Before restore: ${meta?.name ?: id}")
+                pushUndoSnapshot("Restore backup: ${meta?.name ?: id}")
+                val (tles, _) = TleParser.parse(b.tleText, isFallback = false)
                 _ui.update {
                     it.copy(
-                        channels = b.codeplug.channels,
-                        zones = b.codeplug.zones,
+                        channels = b.codeplug.channels.take(ChannelRecord.MAX_INDEX),
+                        zones = b.codeplug.zones.take(ZoneRecord.MAX_ID),
                         aprsProfile = b.aprs,
                         settings = b.settings,
+                        tleText = if (tles.isNotEmpty()) b.tleText else it.tleText,
+                        tleElements = if (tles.isNotEmpty()) tles else it.tleElements,
                         canUndo = undoStack.isNotEmpty(),
                         canRedo = redoStack.isNotEmpty(),
                         unsavedChannelChanges = countUnsaved(b.codeplug.channels, b.codeplug.zones),
-                        channelsBanner = "Restored backup (${b.codeplug.channels.size} ch).",
+                        channelsBanner = "Restored backup (${b.codeplug.channels.size} ch). Safety backup created.",
                     )
                 }
                 showToast("Restored ${b.codeplug.channels.size} channels")
@@ -2056,6 +2141,13 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
     fun bulkAssignZone(zoneId: Int?) {
         val sel = _ui.value.selectedChannelIndices
         if (sel.isEmpty()) return
+        if (zoneId != null) {
+            val existingInZone = _ui.value.channels.count { zoneId in it.zoneIds && it.index !in sel }
+            if (existingInZone + sel.size > ZoneCap.MAX_CHANNELS_PER_ZONE) {
+                showToast("Hard limit: max ${ZoneCap.MAX_CHANNELS_PER_ZONE} channels per zone (would be ${existingInZone + sel.size}).")
+                return
+            }
+        }
         pushUndoSnapshot()
         _ui.update { st ->
             val updated = st.channels.map { ch ->
@@ -2090,6 +2182,13 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun moveChannelBetweenZones(channelIndex: Int, targetZoneId: Int?) {
+        if (targetZoneId != null) {
+            val countInZone = _ui.value.channels.count { targetZoneId in it.zoneIds && it.index != channelIndex }
+            if (countInZone >= ZoneCap.MAX_CHANNELS_PER_ZONE) {
+                showToast("Hard limit: Zone #$targetZoneId already has ${ZoneCap.MAX_CHANNELS_PER_ZONE} channels.")
+                return
+            }
+        }
         pushUndoSnapshot()
         _ui.update { st ->
             val updated = st.channels.map { ch ->
@@ -2142,7 +2241,7 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
         val st = _ui.value
         val split = ZoneCap.splitFullZones(RadioCodeplug(st.channels, st.zones))
         if (split.notes.isEmpty()) {
-            showToast("Wszystkie strefy mieszczą się w limicie 256 kanałów")
+            showToast("All zones fit within the ${ZoneCap.MAX_CHANNELS_PER_ZONE}-channel hard limit")
             return
         }
         pushUndoSnapshot()
@@ -2158,10 +2257,97 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
         showToast("Podzielono strefy (+${split.createdZones})")
     }
 
+    fun compactChannelIndices() {
+        val st = _ui.value
+        if (st.channels.isEmpty()) {
+            showToast("No channels to compact")
+            return
+        }
+        recordAutoBackup("Before compacting indices")
+        pushUndoSnapshot("Compact channel indices 1..${st.channels.size}")
+        val sorted = st.channels.sortedBy { it.index }
+        val compacted = sorted.mapIndexed { idx, ch -> ch.copy(index = idx + 1) }
+        val hydrated = RadioRepository.hydrateZoneMembership(compacted, st.zones)
+        _ui.update {
+            refreshHistoryLabels(
+                it.copy(
+                    channels = hydrated.channels,
+                    zones = hydrated.zones,
+                    unsavedChannelChanges = countUnsaved(hydrated.channels, hydrated.zones),
+                    channelsBanner = "Compacted ${compacted.size} channels into slots 1..${compacted.size}.",
+                ),
+            )
+        }
+        showToast("Compacted ${compacted.size} channels")
+    }
+
+    fun sortChannelsByFrequency() {
+        val st = _ui.value
+        if (st.channels.size < 2) {
+            showToast("Need at least 2 channels to sort")
+            return
+        }
+        recordAutoBackup("Before sorting by frequency")
+        pushUndoSnapshot("Sort channels by RX freq")
+        val sorted = st.channels
+            .sortedWith(compareBy<ChannelRecord> { it.rxHz }.thenBy { it.name.lowercase() })
+            .mapIndexed { idx, ch -> ch.copy(index = idx + 1) }
+        val hydrated = RadioRepository.hydrateZoneMembership(sorted, st.zones)
+        _ui.update {
+            refreshHistoryLabels(
+                it.copy(
+                    channels = hydrated.channels,
+                    zones = hydrated.zones,
+                    unsavedChannelChanges = countUnsaved(hydrated.channels, hydrated.zones),
+                    channelsBanner = "Sorted ${sorted.size} channels by RX frequency.",
+                ),
+            )
+        }
+        showToast("Sorted ${sorted.size} channels by frequency")
+    }
+
+    fun removeDuplicateFrequencies() {
+        val st = _ui.value
+        if (st.channels.size < 2) {
+            showToast("No duplicates found")
+            return
+        }
+        val seen = HashSet<String>()
+        val unique = mutableListOf<ChannelRecord>()
+        for (ch in st.channels.sortedBy { it.index }) {
+            val key = "${ch.rxHz}|${ch.duplex}|${ch.offsetHz}|${ch.modulation}|${ch.rxTone}|${ch.txTone}"
+            if (seen.add(key)) unique.add(ch)
+        }
+        val removed = st.channels.size - unique.size
+        if (removed == 0) {
+            showToast("No exact duplicate channels found")
+            return
+        }
+        recordAutoBackup("Before removing $removed duplicates")
+        pushUndoSnapshot("Remove $removed duplicate channels")
+        val hydrated = RadioRepository.hydrateZoneMembership(unique, st.zones)
+        _ui.update {
+            refreshHistoryLabels(
+                it.copy(
+                    channels = hydrated.channels,
+                    zones = hydrated.zones,
+                    unsavedChannelChanges = countUnsaved(hydrated.channels, hydrated.zones),
+                    channelsBanner = "Removed $removed exact duplicate channel(s).",
+                ),
+            )
+        }
+        showToast("Removed $removed duplicate(s)")
+    }
+
     fun addStandardTemplates() {
         val st = _ui.value
+        val remaining = (ChannelRecord.MAX_INDEX - st.channels.size).coerceAtLeast(0)
+        if (remaining == 0) {
+            showToast("Hard limit reached: max ${ChannelRecord.MAX_INDEX} channels.")
+            return
+        }
         val nextStart = (st.channels.maxOfOrNull { it.index } ?: 0) + 1
-        val templates = ZoneCap.standardTemplates(nextStart)
+        val templates = ZoneCap.standardTemplates(nextStart).take(remaining)
         pushUndoSnapshot()
         val merged = (st.channels + templates).sortedBy { it.index }
         val hydrated = RadioRepository.hydrateZoneMembership(merged, st.zones)
@@ -2171,15 +2357,28 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                 zones = hydrated.zones,
                 canUndo = undoStack.isNotEmpty(),
                 unsavedChannelChanges = countUnsaved(hydrated.channels, hydrated.zones),
-                channelsBanner = "Dodano ${templates.size} szablony kanałów (VHF/UHF/APRS/PMR446).",
+                channelsBanner = "Added ${templates.size} template channel(s) (VHF/UHF/APRS/PMR446).",
             )
         }
-        showToast("Dodano ${templates.size} szablony")
+        showToast("Added ${templates.size} templates")
     }
 
     fun addOrUpdateChannel(record: ChannelRecord) {
-        pushUndoSnapshot()
         val normalized = record.normalized()
+        val stNow = _ui.value
+        val isNew = stNow.channels.none { it.index == normalized.index }
+        if (isNew && stNow.channels.size >= ChannelRecord.MAX_INDEX) {
+            showToast("Hard limit reached: max ${ChannelRecord.MAX_INDEX} channels.")
+            return
+        }
+        for (zId in normalized.zoneIds) {
+            val countInZone = stNow.channels.count { zId in it.zoneIds && it.index != normalized.index }
+            if (countInZone >= ZoneCap.MAX_CHANNELS_PER_ZONE) {
+                showToast("Hard limit: Zone #$zId already has ${ZoneCap.MAX_CHANNELS_PER_ZONE} channels.")
+                return
+            }
+        }
+        pushUndoSnapshot()
         _ui.update { st ->
             val updatedChannels = (st.channels.filterNot { it.index == normalized.index } + normalized)
                 .sortedBy { it.index }
@@ -2254,6 +2453,11 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
 
     fun assignMultipleChannelsToZone(indices: Set<Int>, zoneId: Int) {
         if (indices.isEmpty() || zoneId !in ZoneRecord.MIN_ID..ZoneRecord.MAX_ID) return
+        val existingInZone = _ui.value.channels.count { zoneId in it.zoneIds && it.index !in indices }
+        if (existingInZone + indices.size > ZoneCap.MAX_CHANNELS_PER_ZONE) {
+            showToast("Hard limit: Zone #$zoneId can hold at most ${ZoneCap.MAX_CHANNELS_PER_ZONE} channels (would be ${existingInZone + indices.size}).")
+            return
+        }
         pushUndoSnapshot("Assign ${indices.size} ch to Z$zoneId")
         _ui.update { st ->
             val updated = st.channels.map { ch ->
@@ -2818,6 +3022,115 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(settings = profile) }
     }
 
+    fun readAllOnConnect() {
+        val ctrl = activeControl
+        val repo = activeRepo
+        if (ctrl == null && repo == null) return
+        viewModelScope.launch {
+            // Give the radio BT513 UART a moment to settle after HELLO before starting reads.
+            kotlinx.coroutines.delay(150L)
+            if (activeSession?.state != SessionState.READY) return@launch
+            var infoOk = false
+            if (ctrl != null) {
+                runCatching { ctrl.readInfo() }
+                    .onSuccess { info ->
+                        infoOk = true
+                        _ui.update { it.copy(radioInfo = info) }
+                        appendLog(LogTag.SYS, "INFO OK ver=${info.version} ch=${info.channelCount} z=${info.zoneCount}")
+                    }
+                    .onFailure { t -> appendLog(LogTag.ERR, "Auto INFO read failed: ${t.message}") }
+                if (infoOk) {
+                    runCatching {
+                        val snap = ctrl.readState()
+                        val clk = runCatching { ctrl.readClock() }.getOrNull()
+                        _ui.update { it.copy(radioState = snap, radioClock = clk) }
+                    }.onFailure { t -> appendLog(LogTag.ERR, "Auto STATE read failed: ${t.message}") }
+                }
+            }
+            if (infoOk && repo != null && !_ui.value.isBusy) {
+                readFromRadio()
+            }
+        }
+    }
+
+    fun findAndReplaceChannelNames(find: String, replace: String, caseSensitive: Boolean = false) {
+        if (find.isEmpty()) {
+            showToast("Enter text to find")
+            return
+        }
+        val st = _ui.value
+        var hits = 0
+        val updated = st.channels.map { ch ->
+            val newName = ch.name.replace(find, replace, ignoreCase = !caseSensitive).take(ChannelRecord.MAX_NAME_LEN)
+            if (newName != ch.name) {
+                hits++
+                ch.copy(name = newName)
+            } else ch
+        }
+        if (hits == 0) {
+            showToast("No matching channel names found")
+            return
+        }
+        recordAutoBackup("Before find/replace ($find -> $replace)")
+        pushUndoSnapshot("Replace '$find' -> '$replace' ($hits ch)")
+        val hydrated = RadioRepository.hydrateZoneMembership(updated, st.zones)
+        _ui.update {
+            refreshHistoryLabels(
+                it.copy(
+                    channels = hydrated.channels,
+                    zones = hydrated.zones,
+                    unsavedChannelChanges = countUnsaved(hydrated.channels, hydrated.zones),
+                    channelsBanner = "Renamed $hits channel(s).",
+                ),
+            )
+        }
+        showToast("Updated $hits channel name(s)")
+    }
+
+    fun moveChannelRange(fromStart: Int, fromEnd: Int, destStart: Int) {
+        val lo = minOf(fromStart, fromEnd).coerceIn(1, ChannelRecord.MAX_INDEX)
+        val hi = maxOf(fromStart, fromEnd).coerceIn(1, ChannelRecord.MAX_INDEX)
+        val span = hi - lo + 1
+        val dst = destStart.coerceIn(1, (ChannelRecord.MAX_INDEX - span + 1).coerceAtLeast(1))
+        val st = _ui.value
+        val moving = st.channels.filter { it.index in lo..hi }.sortedBy { it.index }
+        if (moving.isEmpty()) {
+            showToast("No channels in range $lo..$hi")
+            return
+        }
+        val targetSlots = (dst until (dst + span)).toSet()
+        val collision = st.channels.any { it.index !in lo..hi && it.index in targetSlots }
+        if (collision) {
+            showToast("Destination range $dst..${dst + span - 1} is not empty")
+            return
+        }
+        recordAutoBackup("Before moving range $lo..$hi -> $dst")
+        pushUndoSnapshot("Move $lo..$hi -> $dst")
+        val moved = moving.map { ch -> ch.copy(index = dst + (ch.index - lo)) }
+        val others = st.channels.filterNot { it.index in lo..hi }
+        val merged = (others + moved).sortedBy { it.index }
+        val hydrated = RadioRepository.hydrateZoneMembership(merged, st.zones)
+        _ui.update {
+            refreshHistoryLabels(
+                it.copy(
+                    channels = hydrated.channels,
+                    zones = hydrated.zones,
+                    unsavedChannelChanges = countUnsaved(hydrated.channels, hydrated.zones),
+                    channelsBanner = "Moved ${moving.size} channel(s) from $lo..$hi to $dst..${dst + span - 1}.",
+                ),
+            )
+        }
+        showToast("Moved ${moving.size} channel(s) to $dst+")
+    }
+
+    fun computeLocalVsBaselineDiff(): com.rt950pro.repo.BackupDiff {
+        val base = savedBaseline ?: RadioCodeplug(emptyList(), emptyList())
+        return RadioBackupIo.computeBackupDiff(
+            current = FullRadioBackup(codeplug = base),
+            incoming = currentBackup(),
+        )
+    }
+
     fun readRadioStateAndClock() {
         val ctrl = activeControl ?: run {
             _ui.update { it.copy(settingsBanner = "Najpierw połącz się i wyślij HELLO.") }
@@ -2904,11 +3217,15 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
 
     fun applyPendingBackup() {
         val b = _ui.value.pendingBackupImport ?: return
+        recordAutoBackup("Before applying backup")
+        pushUndoSnapshot("Apply backup")
         val (tles, _) = TleParser.parse(b.tleText, isFallback = false)
+        val cappedCh = b.codeplug.channels.take(ChannelRecord.MAX_INDEX)
+        val cappedZ = b.codeplug.zones.take(ZoneRecord.MAX_ID)
         _ui.update {
             it.copy(
-                channels = b.codeplug.channels,
-                zones = b.codeplug.zones,
+                channels = cappedCh,
+                zones = cappedZ,
                 aprsProfile = b.aprs,
                 settings = b.settings,
                 enableFf31Unlock = b.settings.enableFf31Unlock,
@@ -2916,7 +3233,9 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                 tleElements = if (tles.isNotEmpty()) tles else it.tleElements,
                 pendingBackupImport = null,
                 pendingBackupDiff = null,
-                settingsBanner = "Zastosowano backup lokalnie (${b.codeplug.channels.size} kanałów). Aby wgrać do radia, użyj „Zapisz + verify”.",
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                settingsBanner = "Applied backup locally (${cappedCh.size} ch, ${cappedZ.size} z). Safety backup saved.",
             )
         }
     }

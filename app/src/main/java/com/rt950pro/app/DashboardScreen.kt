@@ -217,8 +217,8 @@ fun DashboardScreen(vm: ConnectionViewModel) {
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QuickActionCard(
-                title = lang.tr("Urządzenie", "Device"),
-                subtitle = lang.tr("INFO, stan i zegar", "INFO, state & clock"),
+                title = lang.tr("Dev Tools", "Dev Tools", "Dev Tools"),
+                subtitle = lang.tr("Diagnostyka i logi", "Diagnostics & logs", "Диагностика и логи"),
                 accent = FerriteColors.Amber,
                 modifier = Modifier.weight(1f),
                 onClick = { vm.selectMoreTab(MoreTab.DEVICE) },
@@ -237,11 +237,11 @@ fun DashboardScreen(vm: ConnectionViewModel) {
             OutlinedButton(onClick = { vm.selectToolsTab(ToolsTab.APRS) }, modifier = Modifier.weight(1f)) {
                 Text("APRS", fontSize = 12.sp)
             }
-            OutlinedButton(onClick = { vm.selectToolsTab(ToolsTab.SSTV) }, modifier = Modifier.weight(1f)) {
-                Text("SSTV TX", fontSize = 12.sp)
+            OutlinedButton(onClick = { vm.selectToolsTab(ToolsTab.RF) }, modifier = Modifier.weight(1f)) {
+                Text(AppStrings.tabRf(lang), fontSize = 12.sp)
             }
-            OutlinedButton(onClick = { vm.selectToolsTab(ToolsTab.SAT) }, modifier = Modifier.weight(1f)) {
-                Text(lang.tr("Satelity", "Satellites"), fontSize = 12.sp)
+            OutlinedButton(onClick = { vm.navigateTo(AppRoute.BACKUPS) }, modifier = Modifier.weight(1f)) {
+                Text(AppStrings.navBackups(lang), fontSize = 12.sp)
             }
         }
 

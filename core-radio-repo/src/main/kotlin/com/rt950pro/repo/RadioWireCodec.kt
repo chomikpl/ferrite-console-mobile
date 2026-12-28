@@ -24,8 +24,8 @@ object RadioWireCodec {
     const val CHANNEL_WIRE_LEN = 41
     const val ZONE_WIRE_LEN = 26
     const val NO_ZONE: Int = 0xFFFF
-    const val MAX_CHANNELS: Int = 4000
-    const val MAX_ZONES: Int = 512
+    const val MAX_CHANNELS: Int = 1000
+    const val MAX_ZONES: Int = 100
 
     private const val NAME_WIRE_LEN = 16
     private const val DCS_FLAG = 1 shl 15

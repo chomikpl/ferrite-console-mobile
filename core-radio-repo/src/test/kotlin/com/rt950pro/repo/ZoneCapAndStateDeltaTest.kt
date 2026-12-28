@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 
 class ZoneCapAndStateDeltaTest {
     @Test
-    fun `ZoneCap splits over-256 zone matching Ferrite zonecap rs`() {
+    fun `ZoneCap splits over-256 zone respecting hard limit`() {
         val channels = (1..300).map { i ->
             ChannelRecord(
                 index = i,

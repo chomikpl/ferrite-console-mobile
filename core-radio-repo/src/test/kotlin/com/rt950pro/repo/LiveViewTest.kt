@@ -181,17 +181,17 @@ class LiveViewTest {
     }
 
     @Test
-    fun `no artificial write or import limits for 250 channels including indices above 1000`() {
+    fun `write and import round-trip for 250 channels within hard 1000 limit`() {
         val channels = (1..250).map { i ->
-            val idx = if (i <= 200) i else 1000 + i
+            val idx = if (i <= 200) i else 700 + i
             ChannelRecord(
                 index = idx,
                 name = "CH-$idx",
                 rxHz = 145_000_000L + (i % 40) * 12_500L,
-                zoneIds = setOf(1),
+                zoneIds = setOf(((i - 1) / 100) + 1),
             ).normalized()
         }
-        val cp = RadioCodeplug(channels = channels, zones = listOf(ZoneRecord(1, "DDZ")))
+        val cp = RadioCodeplug(channels = channels, zones = (1..3).map { ZoneRecord(it, "Z$it") })
 
         // WRITE_MANY packing must preserve all 250 records strictly within real 240 B payload limit
         val batches = RadioWireCodec.packWriteMany(
@@ -202,12 +202,12 @@ class LiveViewTest {
         val totalBytesEntries = batches.sumOf { (it.size - 1) / (3 + RadioWireCodec.CHANNEL_WIRE_LEN) }
         assertEquals(250, totalBytesEntries)
 
-        // CSV & JSON round-trip with no 1000-channel cap
+        // CSV & JSON round-trip within hard 1000-channel limit
         val csv = CodeplugIo.exportCsv(cp)
         val csvImported = CodeplugIo.importCsv(csv)
         assertTrue(csvImported.errors.isEmpty(), "CSV errors: ${csvImported.errors}")
         assertEquals(250, csvImported.codeplug.channels.size)
-        assertEquals(1250, csvImported.codeplug.channels.maxOf { it.index })
+        assertEquals(950, csvImported.codeplug.channels.maxOf { it.index })
 
         val json = CodeplugIo.exportJson(cp)
         val jsonImported = CodeplugIo.importJson(json)

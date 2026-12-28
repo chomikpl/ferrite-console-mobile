@@ -12,11 +12,16 @@ data class SavedBackupMeta(
     val channelCount: Int,
     val zoneCount: Int,
     val isAuto: Boolean,
+    val sizeBytes: Long = 0L,
+    val aprsCallsign: String = "",
+    val notes: String = "",
+    val pinned: Boolean = false,
 )
 
 /**
  * Persistent on-disk Backup Manager stored in app-private `filesDir/backups/`.
- * Never overwrites existing backups silently; survives app restarts.
+ * Supports pinning, notes, size tracking, duplication, and atomic index writes.
+ * Retains up to [MAX_BACKUPS] unpinned backups while never auto-evicting pinned snapshots.
  */
 class PersistentBackupStore(context: Context) {
     private val dir: File = File(context.filesDir, "backups").apply { mkdirs() }
@@ -28,15 +33,22 @@ class PersistentBackupStore(context: Context) {
             val arr = JSONArray(indexFile.readText(Charsets.UTF_8))
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id")
+                val storedSize = o.optLong("size", 0L)
+                val size = if (storedSize > 0L) storedSize else runCatching { File(dir, "$id.json").length() }.getOrDefault(0L)
                 SavedBackupMeta(
-                    id = o.optString("id"),
+                    id = id,
                     name = o.optString("name"),
                     timestampMs = o.optLong("ts"),
                     channelCount = o.optInt("ch"),
                     zoneCount = o.optInt("z"),
                     isAuto = o.optBoolean("auto", false),
+                    sizeBytes = size,
+                    aprsCallsign = o.optString("aprs", ""),
+                    notes = o.optString("notes", ""),
+                    pinned = o.optBoolean("pinned", false),
                 )
-            }.sortedByDescending { it.timestampMs }
+            }.sortedWith(compareByDescending<SavedBackupMeta> { it.pinned }.thenByDescending { it.timestampMs })
         }.getOrDefault(emptyList())
     }
 
@@ -46,11 +58,15 @@ class PersistentBackupStore(context: Context) {
         channelCount: Int,
         zoneCount: Int,
         isAuto: Boolean = false,
+        aprsCallsign: String = "",
+        notes: String = "",
+        pinned: Boolean = false,
     ): SavedBackupMeta {
         val now = System.currentTimeMillis()
         val id = "${now}_${(100..999).random()}"
         val file = File(dir, "$id.json")
-        file.writeText(jsonPayload, Charsets.UTF_8)
+        val bytes = jsonPayload.toByteArray(Charsets.UTF_8)
+        file.writeBytes(bytes)
         val meta = SavedBackupMeta(
             id = id,
             name = name.trim().ifEmpty { "Backup $now" },
@@ -58,16 +74,24 @@ class PersistentBackupStore(context: Context) {
             channelCount = channelCount,
             zoneCount = zoneCount,
             isAuto = isAuto,
+            sizeBytes = bytes.size.toLong(),
+            aprsCallsign = aprsCallsign.trim(),
+            notes = notes.trim(),
+            pinned = pinned,
         )
         // Keep a copy of an unreadable index instead of silently replacing it.
         if (indexFile.exists() && runCatching { JSONArray(indexFile.readText(Charsets.UTF_8)) }.isFailure) {
             indexFile.copyTo(File(dir, "index.corrupt-$now.json"), overwrite = true)
         }
         val all = listOf(meta) + list()
-        val updated = all.take(25)
+        val pinnedItems = all.filter { it.pinned }
+        val unpinnedItems = all.filterNot { it.pinned }.sortedByDescending { it.timestampMs }
+        val keptUnpinned = unpinnedItems.take(MAX_BACKUPS)
+        val evicted = unpinnedItems.drop(MAX_BACKUPS)
+        val updated = (pinnedItems + keptUnpinned)
+            .sortedWith(compareByDescending<SavedBackupMeta> { it.pinned }.thenByDescending { it.timestampMs })
         writeIndex(updated)
-        // Delete only entries we know were evicted, never unrecognised files.
-        all.drop(25).forEach { runCatching { File(dir, "${it.id}.json").delete() } }
+        evicted.forEach { runCatching { File(dir, "${it.id}.json").delete() } }
         return meta
     }
 
@@ -84,12 +108,43 @@ class PersistentBackupStore(context: Context) {
         return updated
     }
 
+    fun updateNotes(id: String, notes: String): List<SavedBackupMeta> {
+        val updated = list().map { if (it.id == id) it.copy(notes = notes.trim()) else it }
+        writeIndex(updated)
+        return updated
+    }
+
+    fun togglePin(id: String): List<SavedBackupMeta> {
+        val updated = list()
+            .map { if (it.id == id) it.copy(pinned = !it.pinned) else it }
+            .sortedWith(compareByDescending<SavedBackupMeta> { it.pinned }.thenByDescending { it.timestampMs })
+        writeIndex(updated)
+        return updated
+    }
+
+    fun duplicate(id: String): SavedBackupMeta? {
+        val source = list().firstOrNull { it.id == id } ?: return null
+        val payload = readPayload(id) ?: return null
+        return save(
+            name = "${source.name} (copy)",
+            jsonPayload = payload,
+            channelCount = source.channelCount,
+            zoneCount = source.zoneCount,
+            isAuto = false,
+            aprsCallsign = source.aprsCallsign,
+            notes = source.notes,
+            pinned = false,
+        )
+    }
+
     fun delete(id: String): List<SavedBackupMeta> {
         runCatching { File(dir, "$id.json").delete() }
         val updated = list().filterNot { it.id == id }
         writeIndex(updated)
         return updated
     }
+
+    fun totalBytes(): Long = list().sumOf { it.sizeBytes }
 
     private fun writeIndex(items: List<SavedBackupMeta>) {
         val arr = JSONArray()
@@ -101,11 +156,19 @@ class PersistentBackupStore(context: Context) {
                     .put("ts", m.timestampMs)
                     .put("ch", m.channelCount)
                     .put("z", m.zoneCount)
-                    .put("auto", m.isAuto),
+                    .put("auto", m.isAuto)
+                    .put("size", m.sizeBytes)
+                    .put("aprs", m.aprsCallsign)
+                    .put("notes", m.notes)
+                    .put("pinned", m.pinned),
             )
         }
         val tmp = File(dir, "index.json.tmp")
         tmp.writeText(arr.toString(), Charsets.UTF_8)
         check(tmp.renameTo(indexFile)) { "Could not save the backup index" }
+    }
+
+    companion object {
+        const val MAX_BACKUPS: Int = 50
     }
 }

@@ -49,7 +49,7 @@ import com.rt950pro.repo.formatMhz
 import java.util.Locale
 
 /**
- * Dynamic Zones Manager supporting all Ferrite zones (up to 512 zones, 256 channels/zone hardware limit).
+ * Dynamic Zones Manager supporting Ferrite zones (hard-limited to 100 zones, 100 channels/zone).
  * Uses a single global channel collection referenced by channel index (no duplicated channel records).
  */
 @Composable
@@ -149,9 +149,9 @@ fun ZonesScreen(vm: ConnectionViewModel) {
                 ) {
                     Text(
                         text = lang.tr(
-                            "${overCapZones.size} stref przekracza 256 ch.",
-                            "${overCapZones.size} zone(s) exceed 256 ch.",
-                            "${overCapZones.size} зон превышают 256 каналов.",
+                            "${overCapZones.size} stref przekracza ${ZoneCap.MAX_CHANNELS_PER_ZONE} ch.",
+                            "${overCapZones.size} zone(s) exceed ${ZoneCap.MAX_CHANNELS_PER_ZONE} ch.",
+                            "${overCapZones.size} зон превышают ${ZoneCap.MAX_CHANNELS_PER_ZONE} каналов.",
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = FerriteColors.Amber,

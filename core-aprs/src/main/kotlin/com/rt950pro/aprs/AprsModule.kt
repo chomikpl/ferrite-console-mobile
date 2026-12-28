@@ -231,18 +231,18 @@ object AprsWireCodec {
     fun encodeMsgSend(to: String, text: String): ByteArray {
         val cleanTo = to.trim().uppercase()
         require(cleanTo.length in 1..9 && cleanTo.all { it in 'A'..'Z' || it in '0'..'9' || it == '-' }) {
-            "Znak wywoławczy musi mieć 1–9 znaków (A-Z, 0-9, -)."
+            "Callsign must be 1-9 chars (A-Z, 0-9, -)."
         }
         val cleanText = text.trim()
         require(cleanText.length in 1..67 && cleanText.all { it.code in 0x20..0x7E && it !in "|~{" }) {
-            "Wiadomość APRS: 1–67 znaków ASCII bez | ~ {."
+            "APRS message: 1-67 ASCII chars excluding | ~ {."
         }
         return encodeTwoTexts(cleanTo, cleanText)
     }
 
     fun encodeMsgRead(peer: String = ""): ByteArray {
         val b = peer.trim().uppercase().encodeToByteArray()
-        require(b.size <= 9) { "Znak za długi: ${b.size}" }
+        require(b.size <= 9) { "Callsign too long: ${b.size}" }
         return byteArrayOf(b.size.toByte()) + b
     }
 
@@ -254,7 +254,7 @@ object AprsWireCodec {
         ageSec: Int = 0,
         sendInBeacon: Boolean = false,
     ): ByteArray {
-        require(latDeg in -90.0..90.0 && lonDeg in -180.0..180.0) { "Współrzędne poza zakresem" }
+        require(latDeg in -90.0..90.0 && lonDeg in -180.0..180.0) { "Coordinates out of range" }
         val out = ByteArrayOutputStream(15)
         writeI32Le(out, (latDeg * 10_000_000.0).roundToInt())
         writeI32Le(out, (lonDeg * 10_000_000.0).roundToInt())
@@ -395,7 +395,7 @@ class AprsClient(
                     if (from >= total) break
                 }
                 Status.NOT_AUTHORISED -> throw NotAuthorisedException()
-                else -> throw FerriteException(st, "HEARD zwróciło $st")
+                else -> throw FerriteException(st, "HEARD returned $st")
             }
         }
         return all
@@ -422,7 +422,7 @@ class AprsClient(
                     if (from >= total) break
                 }
                 Status.NOT_AUTHORISED -> throw NotAuthorisedException()
-                else -> throw FerriteException(st, "MSGS zwróciło $st")
+                else -> throw FerriteException(st, "MSGS returned $st")
             }
         }
         return all
@@ -440,7 +440,7 @@ class AprsClient(
             Status.OK -> (resp.rest.getOrNull(0)?.toInt() ?: 0) != 0
             Status.INVALID -> throw FerriteException(st, resp.rest.decodeToString().ifBlank { "MSG_SEND INVALID" })
             Status.NOT_AUTHORISED -> throw NotAuthorisedException()
-            else -> throw FerriteException(st, "MSG_SEND zwróciło $st")
+            else -> throw FerriteException(st, "MSG_SEND returned $st")
         }
     }
 
@@ -454,7 +454,7 @@ class AprsClient(
         return when (val st = resp.status ?: Status.BAD_FRAME) {
             Status.OK -> resp.rest.getOrNull(0)?.toInt()?.and(0xFF) ?: 0
             Status.NOT_AUTHORISED -> throw NotAuthorisedException()
-            else -> throw FerriteException(st, "MSG_READ zwróciło $st")
+            else -> throw FerriteException(st, "MSG_READ returned $st")
         }
     }
 
@@ -469,7 +469,7 @@ class AprsClient(
             Status.OK -> Unit
             Status.INVALID -> throw FerriteException(st, resp.rest.decodeToString().ifBlank { "BEACON INVALID" })
             Status.NOT_AUTHORISED -> throw NotAuthorisedException()
-            else -> throw FerriteException(st, "BEACON zwróciło $st")
+            else -> throw FerriteException(st, "BEACON returned $st")
         }
     }
 
@@ -490,7 +490,7 @@ class AprsClient(
             Status.OK -> Unit
             Status.INVALID -> throw FerriteException(st, resp.rest.decodeToString().ifBlank { "PHONE_POS INVALID" })
             Status.NOT_AUTHORISED -> throw NotAuthorisedException()
-            else -> throw FerriteException(st, "PHONE_POS zwróciło $st")
+            else -> throw FerriteException(st, "PHONE_POS returned $st")
         }
     }
 }

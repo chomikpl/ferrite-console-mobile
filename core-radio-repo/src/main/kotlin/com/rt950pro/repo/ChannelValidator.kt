@@ -55,6 +55,19 @@ object ChannelValidator {
         val issues = mutableListOf<ValidationIssue>()
         val zoneIdsSeen = HashSet<Int>()
 
+        if (channels.size > RadioWireCodec.MAX_CHANNELS) {
+            issues += ValidationIssue(
+                RecordKind.CHANNEL, 0, "", "count", ValidationSeverity.ERROR,
+                "Channel count ${channels.size} exceeds the hard limit of ${RadioWireCodec.MAX_CHANNELS}",
+            )
+        }
+        if (zones.size > RadioWireCodec.MAX_ZONES) {
+            issues += ValidationIssue(
+                RecordKind.ZONE, 0, "", "count", ValidationSeverity.ERROR,
+                "Zone count ${zones.size} exceeds the hard limit of ${RadioWireCodec.MAX_ZONES}",
+            )
+        }
+
         for (raw in zones) {
             val z = raw.normalized()
             if (z.id !in ZoneRecord.MIN_ID..ZoneRecord.MAX_ID) {
@@ -218,8 +231,8 @@ object ChannelValidator {
         for ((zId, count) in zoneMemberCounts) {
             if (count > ZoneRecord.MAX_CHANNELS_PER_ZONE) {
                 issues += ValidationIssue(
-                    RecordKind.ZONE, zId, "Zone $zId", "members", ValidationSeverity.WARNING,
-                    "Zone has $count channels (recommended Ferrite limit ${ZoneRecord.MAX_CHANNELS_PER_ZONE})",
+                    RecordKind.ZONE, zId, "Zone $zId", "members", ValidationSeverity.ERROR,
+                    "Zone has $count channels; hard limit is ${ZoneRecord.MAX_CHANNELS_PER_ZONE}",
                 )
             }
         }

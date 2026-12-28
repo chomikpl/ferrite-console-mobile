@@ -310,7 +310,7 @@ fun ChannelsScreen(vm: ConnectionViewModel) {
             }
             map
         }
-        // Zone quick filter chips (all zones up to 512)
+        // Zone quick filter chips (hard-limited to 100 zones)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -444,9 +444,9 @@ fun ChannelsScreen(vm: ConnectionViewModel) {
                 ) {
                     Text(
                         text = lang.tr(
-                            "Przekroczono 256 ch/strefę: ${overCapZones.joinToString { "${it.name} (${it.count})" }}",
-                            "Over 256 ch/zone: ${overCapZones.joinToString { "${it.name} (${it.count})" }}",
-                            "Более 256 каналов в зоне: ${overCapZones.joinToString { "${it.name} (${it.count})" }}",
+                            "Przekroczono ${ZoneCap.MAX_CHANNELS_PER_ZONE} ch/strefę: ${overCapZones.joinToString { "${it.name} (${it.count})" }}",
+                            "Over ${ZoneCap.MAX_CHANNELS_PER_ZONE} ch/zone: ${overCapZones.joinToString { "${it.name} (${it.count})" }}",
+                            "Более ${ZoneCap.MAX_CHANNELS_PER_ZONE} каналов в зоне: ${overCapZones.joinToString { "${it.name} (${it.count})" }}",
                         ),
                         fontSize = 11.sp,
                         color = Color(0xFFFFB74D),
@@ -523,7 +523,7 @@ fun ChannelsScreen(vm: ConnectionViewModel) {
             }
         }
 
-        // Virtualized Channel Table (LazyColumn handles 100 / 200 / 500 / 4000 smoothly)
+        // Virtualized Channel Table (LazyColumn handles up to 1,000 channels smoothly)
         if (filteredChannels.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
