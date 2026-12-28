@@ -57,7 +57,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import os, re, subprocess
+          import json, os, re, subprocess
           tag = os.environ['TAG']
           match = re.fullmatch(r'v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-beta)?', tag)
           if not match:
@@ -68,9 +68,15 @@ jobs:
               raise SystemExit('Version components must each be below 1000 to preserve the versionCode mapping.')
           base = major * 1_000_000 + minor * 1_000 + patch
           code = base * 2 + (1 if prerelease else 2)
-          tags = subprocess.run(['git', 'tag', '--list', 'v*'], text=True, capture_output=True, check=True).stdout.splitlines()
+          releases_result = subprocess.run(
+              ['gh', 'release', 'list', '--repo', os.environ['GITHUB_REPOSITORY'], '--limit', '100', '--json', 'tagName,isDraft'],
+              text=True, capture_output=True, check=True)
+          releases = json.loads(releases_result.stdout)
           previous_codes = []
-          for old_tag in tags:
+          for release in releases:
+              if release.get('isDraft'):
+                  continue
+              old_tag = release.get('tagName', '')
               if old_tag == tag:
                   continue
               old = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)(-beta)?', old_tag)
