@@ -354,7 +354,7 @@ fun DevToolsScreen(vm: ConnectionViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("FF31 unlock (115200 bps)", style = MaterialTheme.typography.bodySmall)
+                    Text("Automatic 115200 bps when FF31 is available", style = MaterialTheme.typography.bodySmall)
                     Text("Experimental — requires reconnect", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = state.enableFf31Unlock, onCheckedChange = vm::setFf31Unlock, enabled = !state.isConnected)

@@ -115,7 +115,7 @@ fun LogsScreen(vm: ConnectionViewModel) {
         if (!state.devToolsEnabled) {
             Text(
                 text = lang.tr(
-                    "Surowe ramki TX/RX hex są ukryte. Możesz je włączyć w Ustawieniach → Narzędzia deweloperskie.",
+                    "Raw TX/RX hex frames are hidden. Enable them in Settings → Developer tools.",
                     "Raw TX/RX hex frames are hidden. Enable them in Settings → Developer tools.",
                 ),
                 fontSize = 11.sp,

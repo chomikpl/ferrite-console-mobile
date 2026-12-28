@@ -57,14 +57,14 @@ data class BleConfig(
     val minPaceMs: Long = 8L,
     val maxPaceMs: Long = 60L,
     /** LINK-15.1: FF31 speed unlock. Off by default; opt-in only. */
-    val enableFf31Unlock: Boolean = false,
+    val enableFf31Unlock: Boolean = true,
     /** ATT MTU to request after connecting (falls back safely to 23/20B if unsupported). */
     val preferredMtu: Int = 247,
     /** Re-establish GATT on unexpected disconnect and emit Connected so the app can HELLO again. */
     val autoReconnect: Boolean = true,
     val connectTimeoutMs: Long = 10_000,
     val writeTimeoutMs: Long = 1_000,
-    val reconnectDelaysMs: List<Long> = listOf(500L, 1_000L, 2_000L),
+    val reconnectDelaysMs: List<Long> = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L),
 )
 
 data class BleDeviceInfo(
@@ -77,6 +77,8 @@ data class BleDeviceInfo(
 
 private val RADIO_NAME_KEYWORDS = listOf(
     "walkie",
+    "walkie-talkie",
+    "walkie talkie",
     "talkie",
     "radtel",
     "rt-950",
@@ -212,7 +214,7 @@ class BleScanner(private val context: Context) {
 /**
  * Ferrite link over BLE GATT FFE0/FFE1 (BT513 transparent UART).
  * - FFE1: write without response in 20-byte chunks paced 25 ms + notifications
- * - FF31: optional speed unlock (115200) behind [BleConfig.enableFf31Unlock]
+ * - FF31: automatic speed unlock (115200) when [BleConfig.enableFf31Unlock] is enabled and FF31 exists
  * - BT_RATES: 9600 (resting) / 115200 (unlocked)
  */
 class BleGattTransport(
@@ -338,6 +340,7 @@ class BleGattTransport(
                     negotiatedMtu = 23
                     activeChunkSize = config.chunkSize
                     highPriorityActive = false
+                    pacer.configure(basePaceMs = config.paceMs, minPaceMs = config.minPaceMs, maxPaceMs = config.maxPaceMs)
                     pacer.onError()
                     dataChar = null
                     controlChar = null
@@ -429,7 +432,7 @@ class BleGattTransport(
                     reconnectJob?.cancel()
                     reconnectJob = null
                     currentRate = Link.BT_BAUD_DEFAULT
-                    pacer.reset()
+                    pacer.configure(basePaceMs = 25L, minPaceMs = 8L, maxPaceMs = config.maxPaceMs)
                     _linkState.value = BleLinkState.CONNECTED
                     log("BLE ready (FFE1 notify ON, ${currentRate} bps, MTU=$negotiatedMtu, chunk=${activeChunkSize}B/${pacer.currentPaceMs}ms adaptive=${config.adaptivePacing})")
                     offer(TransportEvent.Connected)
@@ -733,11 +736,14 @@ class BleGattTransport(
             val ok = unlockFf31()
             currentRate = if (ok) Link.BT_BAUD_FAST else Link.BT_BAUD_DEFAULT
             activeChunkSize = computeSafeChunkSize(negotiatedMtu, currentRate)
+            if (ok) pacer.configure(basePaceMs = 8L, minPaceMs = 2L, maxPaceMs = config.maxPaceMs)
+            else pacer.configure(basePaceMs = 25L, minPaceMs = 8L, maxPaceMs = config.maxPaceMs)
             log("BLE FF31 unlock -> ${if (ok) "OK (115200, chunk=${activeChunkSize}B)" else "FAILED (staying 9600, chunk=${activeChunkSize}B)"}")
             return ok
         }
         currentRate = Link.BT_BAUD_DEFAULT
         activeChunkSize = computeSafeChunkSize(negotiatedMtu, currentRate)
+        pacer.configure(basePaceMs = 25L, minPaceMs = 8L, maxPaceMs = config.maxPaceMs)
         log("BLE rate set to 9600 (chunk=${activeChunkSize}B)")
         return true
     }

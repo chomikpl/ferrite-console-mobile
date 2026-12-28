@@ -26,8 +26,8 @@ import kotlinx.coroutines.withContext
 class RadioRepository(
     private val session: FerriteSession,
     private val isBle: Boolean = true,
-    /** Mirrored from console-main/core/src/timing.rs: BLE_TIMEOUT_MS = 6_000 ms (BT ~280 B/s). */
-    private val readTimeoutMs: Long = 6_000,
+    /** BLE notification delivery varies across Android stacks; keep reads patient and bounded. */
+    private val readTimeoutMs: Long = 12_000,
     private val writeTimeoutMs: Long = 6_000,
     private val channelReadBatchSize: Int = 5,
     private val zoneReadBatchSize: Int = 8,
@@ -203,11 +203,10 @@ class RadioRepository(
         onProgress: (TransactionProgress) -> Unit,
     ): Boolean {
         val spanCount = minOf(state.endExclusive - state.cursor, 0xFFFF)
-        val reqCount = if (state.usedFilter != null && state.currentChunk >= channelReadBatchSize) {
-            spanCount
-        } else {
-            minOf(spanCount, state.currentChunk)
-        }
+        // Keep each response bounded even when USED gave us a sparse bitmap. Requesting the
+        // whole occupied span can produce a multi-kilobyte reply that a BLE UART cannot drain
+        // before the per-request deadline.
+        val reqCount = minOf(spanCount, state.currentChunk)
         if (state.attemptedChunks.lastOrNull() != reqCount) {
             state.attemptedChunks.add(reqCount)
         }
@@ -237,6 +236,13 @@ class RadioRepository(
             )
         } catch (t: Throwable) {
             state.errorCount++
+            if (t is LinkTimeoutException && reqCount > 1) {
+                val next = (reqCount / 2).coerceAtLeast(1)
+                state.currentChunk = next
+                onDiagnosticLog("READ_MANY timeout at ${state.cursor} (batch=$reqCount); retrying same range with batch=$next")
+                onProgress(TransactionProgress(TxStage.VERIFY_READ, state.result.size, state.result.size + 1, "Radio response timed out; retrying with smaller batches…"))
+                return readNextChannelBatch(state, onProgress)
+            }
             throw t
         }
         state.bytesTransferred += resp.payload.size + 4
@@ -394,11 +400,8 @@ class RadioRepository(
                 cursor = usedSorted[sortedPtr]
             }
             val remaining = endExclusive - cursor
-            val reqCount = minOf(
-                remaining,
-                if (usedFilter != null && currentChunk >= zoneReadBatchSize) 0xFFFF else currentChunk,
-                0xFFFF,
-            )
+            // A USED bitmap only filters records locally; it must not expand the BLE reply size.
+            val reqCount = minOf(remaining, currentChunk)
             val payload = RadioWireCodec.encodeReadMany(Link.What.ZONE, cursor, reqCount)
             val diagBase = buildDiagnostics(
                 what = Link.What.ZONE,
@@ -411,12 +414,30 @@ class RadioRepository(
                 usedCount = usedCount,
             )
             onDiagnosticLog("READ_MANY5 TX: ${diagBase.shortSummary()} hex=${diagBase.payloadHex}")
-            val resp = session.request(
-                type = Link.Msg.READ_MANY,
-                payload = payload,
-                timeoutMs = readTimeoutMs,
-                idempotent = true,
-            )
+            val resp = try {
+                session.request(
+                    type = Link.Msg.READ_MANY,
+                    payload = payload,
+                    timeoutMs = readTimeoutMs,
+                    idempotent = true,
+                )
+            } catch (t: Throwable) {
+                if (t is LinkTimeoutException && reqCount > 1) {
+                    val next = (reqCount / 2).coerceAtLeast(1)
+                    currentChunk = next
+                    onDiagnosticLog("READ_MANY(ZONE) timeout at $cursor (batch=$reqCount); retrying with batch=$next")
+                    onProgress(
+                        TransactionProgress(
+                            TxStage.VERIFY_READ,
+                            result.size,
+                            (usedCount ?: maxCount).coerceAtLeast(1),
+                            "Radio response timed out; retrying with smaller batches…",
+                        ),
+                    )
+                    continue
+                }
+                throw t
+            }
             val rxHex = resp.payload.toHexBrief()
             when (val st = resp.status ?: Status.BAD_FRAME) {
                 Status.OK -> {
@@ -911,7 +932,7 @@ class RadioRepository(
         val out = LinkedHashMap<Int, ChannelRecord>()
         var cursor = wantedWire.min()
         val endExclusive = wantedWire.max() + 1
-        var currentChunk = 0xFFFF
+        var currentChunk = channelReadBatchSize.coerceIn(1, 0xFFFF)
         while (cursor < endExclusive && out.size < wantedWire.size) {
             val count = minOf(endExclusive - cursor, currentChunk)
             val resp = session.request(
@@ -946,7 +967,7 @@ class RadioRepository(
         val out = LinkedHashMap<Int, ZoneRecord>()
         var cursor = wantedWire.min()
         val endExclusive = wantedWire.max() + 1
-        var currentChunk = 0xFFFF
+        var currentChunk = zoneReadBatchSize.coerceIn(1, 0xFFFF)
         while (cursor < endExclusive && out.size < wantedWire.size) {
             val count = minOf(endExclusive - cursor, currentChunk)
             val resp = session.request(

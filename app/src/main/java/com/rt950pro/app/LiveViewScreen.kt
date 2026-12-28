@@ -198,7 +198,7 @@ fun LiveViewScreen(vm: ConnectionViewModel) {
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("PTT niedostępne", fontSize = 11.sp, color = Color(0xFFFFB74D), maxLines = 1)
+                    Text("PTT unavailable", fontSize = 11.sp, color = Color(0xFFFFB74D), maxLines = 1)
                 }
             }
             KeypadButton("S1", ready, Modifier.weight(0.75f)) { vm.pressRadioKey(RadioKey.SIDE1) }
@@ -264,16 +264,16 @@ private fun WaitingScreenState(ready: Boolean, hasRadioState: Boolean) {
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = if (ready) "Oczekiwanie na ekran radia…" else "Radio niepołączone",
+            text = if (ready) "Waiting for radio screen…" else "Radio disconnected",
             color = Color(0xFFCFD8DC),
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
             text = when {
-                !ready -> "Połącz się z radiem w zakładce BLE, aby zobaczyć prawdziwy podgląd ekranu."
+                !ready -> "Connect to the radio in Connection to view its screen."
                 hasRadioState -> "Odbieranie pierwszej ramki ekranu po Bluetooth…"
-                else -> "Subskrypcja ekranu aktywna — radio wyśle obraz za chwilę."
+                else -> "Screen subscription is active. The radio should send an image shortly."
             },
             color = Color(0xFF78909C),
             fontSize = 12.sp,

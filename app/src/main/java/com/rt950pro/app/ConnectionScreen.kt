@@ -377,7 +377,7 @@ private fun ModeAndBleSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("FF31 unlock (115200 bps)", style = MaterialTheme.typography.bodyMedium)
+                            Text("Automatic 115200 bps when FF31 is available", style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 "Eksperymentalna flaga (domyślnie OFF)",
                                 style = MaterialTheme.typography.bodySmall,

@@ -11,6 +11,16 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** Deterministic failures used by integration tests and the in-app mock mode. */
+data class MockFaultPlan(
+    val disconnectOnWrite: Int? = null,
+    val timeoutOnWrite: Int? = null,
+    val malformedOnWrite: Int? = null,
+    val authenticationFailureOnWrite: Int? = null,
+    val partialWriteBytes: Int? = null,
+    val unsupportedCapabilities: Boolean = false,
+)
+
 /**
  * Deterministic mock transport for tests.
  * Uses an unlimited buffered channel so events emitted before the reader coroutine subscribes
@@ -25,6 +35,7 @@ class MockTransport(
     private val incomingScript: List<ByteArray> = emptyList(),
     private val stepDelayMs: Long = 0,
     private val responder: (suspend (ByteArray) -> ByteArray?)? = null,
+    private val faultPlan: MockFaultPlan = MockFaultPlan(),
 ) : RadioTransport {
     private val events = Channel<TransportEvent>(Channel.UNLIMITED)
     override val incoming: Flow<TransportEvent> = events.receiveAsFlow()
@@ -32,6 +43,9 @@ class MockTransport(
     private val mutex = Mutex()
     private val _writes = mutableListOf<ByteArray>()
     val writes: List<ByteArray> get() = _writes.toList()
+    private var writeCount = 0
+
+    val faultPlanUsed: MockFaultPlan get() = faultPlan
 
     @Volatile
     var connected: Boolean = false
@@ -46,6 +60,11 @@ class MockTransport(
     }
 
     override suspend fun connect() {
+        if (faultPlan.unsupportedCapabilities) {
+            connected = false
+            offer(TransportEvent.Closed("mock: unsupported capabilities"))
+            return
+        }
         connected = true
         for (chunk in incomingScript) {
             if (stepDelayMs > 0) delay(stepDelayMs)
@@ -54,9 +73,25 @@ class MockTransport(
     }
 
     override suspend fun write(bytes: ByteArray) {
+        writeCount++
         val copy = bytes.copyOf()
         mutex.withLock { _writes.add(copy) }
-        val resp = responder?.invoke(copy)
+        if (faultPlan.disconnectOnWrite == writeCount) {
+            connected = false
+            offer(TransportEvent.Closed("mock: injected disconnect on write $writeCount"))
+            return
+        }
+        if (faultPlan.timeoutOnWrite == writeCount) return
+        if (faultPlan.authenticationFailureOnWrite == writeCount) {
+            offer(TransportEvent.Bytes(byteArrayOf(0)))
+            return
+        }
+        if (faultPlan.malformedOnWrite == writeCount) {
+            offer(TransportEvent.Bytes(byteArrayOf(0x01, 0x02, 0x03)))
+            return
+        }
+        val request = faultPlan.partialWriteBytes?.let { copy.copyOf(minOf(it, copy.size)) } ?: copy
+        val resp = responder?.invoke(request)
         if (resp != null) offer(TransportEvent.Bytes(resp))
     }
 

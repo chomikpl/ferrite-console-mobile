@@ -45,14 +45,14 @@ fun AboutScreen(vm: ConnectionViewModel) {
                 Text("Ferrite Console Mobile (Android BLE)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
                     text = lang.tr(
-                        "Nieoficjalna aplikacja towarzysząca na Androida dla Radtel RT-950 Pro z firmware Ferrite (https://ferritefw.dev/).",
+                        "Unofficial Android companion app for the Radtel RT-950 Pro running Ferrite firmware (https://ferritefw.dev/).",
                         "Unofficial native Android companion app for the Radtel RT-950 Pro running Ferrite firmware (https://ferritefw.dev/).",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
                     text = lang.tr(
-                        "Protokół: Ferrite Link v1 po natywnym Bluetooth LE (GATT FFE0/FFE1). To jest natywna aplikacja APK — działa offline bez przeglądarki, Web Serial ani PWA.",
+                        "Protocol: Ferrite Link v1 over native Bluetooth LE (GATT FFE0/FFE1). This is a native Android app and works offline without a browser, Web Serial, or a PWA.",
                         "Protocol: Ferrite Link v1 over native Bluetooth LE (GATT FFE0/FFE1). This is a native Android APK — runs directly without browser Web Serial or PWA.",
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -70,28 +70,28 @@ fun AboutScreen(vm: ConnectionViewModel) {
                 Text(lang.tr("Rzeczywiste ograniczenia Bluetooth LE", "Real Bluetooth LE limitations"), style = MaterialTheme.typography.titleSmall)
                 Text(
                     text = lang.tr(
-                        "• Odsłuch audio RX (0x56–0x58) wymaga kabla USB (moduł BT513 nie przenosi strumienia 12 kHz).",
+                        "• RX audio monitoring (0x56–0x58) requires USB; the BT513 module cannot carry a 12 kHz stream.",
                         "• Receive audio streaming (0x56–0x58) requires a USB cable (BT513 cannot carry 12 kHz audio).",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
                     text = lang.tr(
-                        "• Przywracanie oryginalnego firmware STOCK_RESTORE (0x60) jest zablokowane na BLE ze względów bezpieczeństwa.",
+                        "• STOCK_RESTORE (0x60) is blocked over BLE for safety.",
                         "• STOCK_RESTORE (0x60) is blocked over BLE for safety and requires a USB cable.",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
                     text = lang.tr(
-                        "• Live View używa kompaktowego strumienia SUB_UI (słownik DICT_VERSION=1) z odnawianiem co 5 s oraz fallbackiem UI (0x33).",
+                        "• Live View uses the compact SUB_UI stream (DICT_VERSION=1), renews every 5 seconds, and falls back to UI readback (0x33).",
                         "• Live View uses the compact SUB_UI stream (DICT_VERSION=1) renewed every 5 s with UI (0x33) fallback.",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
                     text = lang.tr(
-                        "• Kompresja LZ (wantLz) pozostaje wyłączona (wantLz=false).",
+                        "• LZ compression remains disabled (wantLz=false).",
                         "• LZ compression (wantLz) remains disabled (wantLz=false).",
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -100,7 +100,7 @@ fun AboutScreen(vm: ConnectionViewModel) {
         }
 
         OutlinedButton(onClick = vm::replayOnboarding, modifier = Modifier.fillMaxWidth()) {
-            Text(lang.tr("Pokaż samouczek startowy ponownie", "Replay first-launch tutorial"))
+            Text("Replay first-launch tutorial")
         }
     }
 }

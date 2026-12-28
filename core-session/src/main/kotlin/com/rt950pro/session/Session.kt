@@ -289,7 +289,8 @@ class FerriteSession(
                 if (st == Status.BUSY || st == Status.PENDING) {
                     if (!idempotent || attempt == attempts - 1) return frame
                     synchronized(metricsLock) { retryCount++ }
-                    kotlinx.coroutines.delay(if (st == Status.BUSY) config.busyBackoffMs else config.pendingBackoffMs)
+                    val baseDelay = if (st == Status.BUSY) config.busyBackoffMs else config.pendingBackoffMs
+                    kotlinx.coroutines.delay((baseDelay * (1L shl attempt.coerceAtMost(4))).coerceAtMost(2_000L))
                     lastErr = null
                     return@repeat
                 }
@@ -299,6 +300,7 @@ class FerriteSession(
                 lastErr = t
                 if (!idempotent || attempt == attempts - 1) throw t
                 synchronized(metricsLock) { retryCount++ }
+                kotlinx.coroutines.delay((config.busyBackoffMs * (1L shl attempt.coerceAtMost(4))).coerceAtMost(2_000L))
             }
         }
         throw lastErr ?: LinkTimeoutException()

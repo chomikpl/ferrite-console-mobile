@@ -172,7 +172,7 @@ data class ConnectionUiState(
     val isConnected: Boolean = false,
     val isBusy: Boolean = false,
     val currentRate: Int = Link.BT_BAUD_DEFAULT,
-    val enableFf31Unlock: Boolean = false,
+    val enableFf31Unlock: Boolean = true,
     val mockRequirePin: Boolean = true,
     val mockSimulateMismatch: Boolean = false,
     val lastHello: HelloResult? = null,
@@ -1225,7 +1225,12 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                     transport = loggingTransport,
                     scope = viewModelScope,
                     // Mirrored from console-main/core/src/timing.rs: BLE_TIMEOUT_MS = 6_000 ms
-                    config = SessionConfig(defaultTimeoutMs = if (snapshot.mode == TransportMode.BLE) 6_000 else 2_500),
+                    config = SessionConfig(
+                        defaultTimeoutMs = if (snapshot.mode == TransportMode.BLE) 6_000 else 2_500,
+                        maxRetries = if (snapshot.mode == TransportMode.BLE) 4 else 2,
+                        busyBackoffMs = 180,
+                        pendingBackoffMs = 240,
+                    ),
                 )
                 val repo = RadioRepository(
                     session = session,
@@ -1410,6 +1415,13 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 if (session.state == SessionState.READY) {
+                    val ble = activeBleTransport
+                    if (snap.mode == TransportMode.BLE && snap.enableFf31Unlock && ble?.hasFf31 == true) {
+                        val fast = runCatching { session.negotiateBaud(Link.BT_BAUD_FAST) }.getOrDefault(false)
+                        val rate = ble.currentRate
+                        _ui.update { it.copy(currentRate = rate) }
+                        appendLog(LogTag.BLE, if (fast) "Automatic BLE baud: 115200 bps (FF31 available)." else "FF31 high-speed negotiation failed; using 9600 bps.")
+                    }
                     refreshDeviceInfo()
                     if (autoAfterConnect) {
                         showToast("Session ready (${res.version ?: "Ferrite"})")
@@ -2229,8 +2241,17 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 val t0 = System.currentTimeMillis()
-                val cp = repo.readCodeplug { prog ->
-                    _ui.update { it.copy(txProgress = prog) }
+                val cp = try {
+                    repo.readCodeplug { prog -> _ui.update { it.copy(txProgress = prog) } }
+                } catch (failure: Throwable) {
+                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    val session = activeSession
+                    if (activeBleTransport?.currentRate != Link.BT_BAUD_FAST || session == null) throw failure
+                    appendLog(LogTag.ERR, "Read failed at 115200 bps; retrying safely at 9600 bps: ${failure.message}")
+                    val fallback = runCatching { session.negotiateBaud(Link.BT_BAUD_DEFAULT) }.getOrDefault(false)
+                    if (!fallback) throw failure
+                    _ui.update { it.copy(currentRate = Link.BT_BAUD_DEFAULT, channelsBanner = "Link slowed to 9600 bps. Retrying read…") }
+                    repo.readCodeplug { prog -> _ui.update { it.copy(txProgress = prog) } }
                 }
                 val durMs = System.currentTimeMillis() - t0
                 val readStats = repo.lastReadStats
@@ -2336,6 +2357,13 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                     appendLog(LogTag.SYS, "[TX:${prog.stage}] ${prog.message}")
                 },
             )
+            val downgraded = if (!result.ok && activeBleTransport?.currentRate == Link.BT_BAUD_FAST) {
+                runCatching { activeSession?.negotiateBaud(Link.BT_BAUD_DEFAULT) == true }.getOrDefault(false)
+            } else false
+            if (downgraded) {
+                _ui.update { it.copy(currentRate = Link.BT_BAUD_DEFAULT) }
+                appendLog(LogTag.ERR, "Write failed at 115200 bps; switched to 9600 bps. Read the radio before deciding whether to retry.")
+            }
             val report = result.verifyReport
             val sessMetrics = activeSession?.snapshotMetrics() ?: SessionMetrics()
             if (result.ok) {
@@ -2359,7 +2387,7 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                     channelsBanner = when {
                         result.ok -> "Write & verify OK (${result.writtenChannels} ch, ${result.writtenZones} zones)."
                         report != null -> "Found ${report.diffs.size} mismatch(es) during read-back verify."
-                        else -> "Write interrupted (closed=${result.rolledBack}): ${result.errorMessage}"
+                        else -> "Write interrupted (closed=${result.rolledBack}): ${result.errorMessage}" + if (downgraded) " Link switched to 9600 bps; read radio before retrying." else ""
                     },
                 )
             }

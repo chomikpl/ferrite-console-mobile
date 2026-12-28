@@ -10,7 +10,9 @@ object Link {
     const val Z: Int = 0x7D // compressed frame (MVP: not negotiated)
 
     // BLE transport facts (from Ferrite link.rs / ferrite_link.py)
+    /** Safe link rate used when FF31 is absent or high-speed negotiation fails. */
     const val BT_BAUD_DEFAULT: Int = 9_600
+    /** Preferred rate when the radio exposes the FF31 unlock characteristic. */
     const val BT_BAUD_FAST: Int = 115_200
     val BT_RATES: IntArray = intArrayOf(BT_BAUD_DEFAULT, BT_BAUD_FAST)
     const val BLE_CHUNK: Int = 20

@@ -128,7 +128,7 @@ fun SettingsBackupScreen(vm: ConnectionViewModel) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         AppLanguage.EN to "English",
-                        AppLanguage.PL to "Polski",
+                        AppLanguage.PL to "English",
                         AppLanguage.RU to "Русский",
                     ).forEach { (l, lbl) ->
                         val sel = state.prefs.language == l

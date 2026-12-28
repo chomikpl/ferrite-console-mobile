@@ -144,7 +144,7 @@ private fun HeardTab(state: ConnectionUiState, vm: ConnectionViewModel) {
         OutlinedTextField(
             value = state.aprsFilterQuery,
             onValueChange = vm::setAprsFilter,
-            label = { Text("Filtruj znak / ścieżkę / komentarz") },
+            label = { Text("Filter callsign / path / comment") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -165,7 +165,7 @@ private fun HeardTab(state: ConnectionUiState, vm: ConnectionViewModel) {
                             AprsSortMode.RECENT -> "Czas"
                             AprsSortMode.DISTANCE -> "Dyst."
                             AprsSortMode.CALLSIGN -> "Znak"
-                            AprsSortMode.TIMES_HEARD -> "Ilość"
+                            AprsSortMode.TIMES_HEARD -> "Count"
                         },
                         fontSize = 11.sp,
                         color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
@@ -175,7 +175,7 @@ private fun HeardTab(state: ConnectionUiState, vm: ConnectionViewModel) {
         }
         if (filtered.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Brak stacji HEARD. Połącz się i kliknij „Odśwież”.", style = MaterialTheme.typography.bodySmall)
+                Text("No heard stations. Connect and tap Refresh.", style = MaterialTheme.typography.bodySmall)
             }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -249,20 +249,20 @@ private fun MsgsTab(state: ConnectionUiState, vm: ConnectionViewModel, ready: Bo
                         },
                         enabled = ready && !state.isBusy && to.isNotBlank() && text.isNotBlank(),
                     ) {
-                        Text("Wyślij")
+                        Text("Send")
                     }
                 }
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it.take(67) },
-                    label = { Text("Treść (max 67 ASCII, bez | ~ {)") },
+                    label = { Text("Message (max 67 ASCII characters; | ~ { not allowed)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Wiadomości (${state.aprsMessages.size})", style = MaterialTheme.typography.labelLarge)
+            Text("Messages (${state.aprsMessages.size})", style = MaterialTheme.typography.labelLarge)
             OutlinedButton(onClick = vm::markAprsMessagesRead, enabled = ready && !state.isBusy) {
                 Text("Oznacz przeczytane", fontSize = 11.sp)
             }
@@ -305,7 +305,7 @@ private fun BeaconTab(state: ConnectionUiState, vm: ConnectionViewModel, ready: 
         OutlinedTextField(
             value = aprs.callsign,
             onValueChange = { vm.updateAprsProfile(aprs.copy(callsign = it.uppercase().take(9))) },
-            label = { Text("Znak wywoławczy") },
+            label = { Text("Callsign") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -313,7 +313,7 @@ private fun BeaconTab(state: ConnectionUiState, vm: ConnectionViewModel, ready: 
             OutlinedTextField(
                 value = aprs.path,
                 onValueChange = { vm.updateAprsProfile(aprs.copy(path = it.uppercase().take(16))) },
-                label = { Text("Ścieżka (np. WIDE1-1,WIDE2-1)") },
+                label = { Text("Path (for example WIDE1-1,WIDE2-1)") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
@@ -328,7 +328,7 @@ private fun BeaconTab(state: ConnectionUiState, vm: ConnectionViewModel, ready: 
         OutlinedTextField(
             value = aprs.comment,
             onValueChange = { vm.updateAprsProfile(aprs.copy(comment = it.take(40))) },
-            label = { Text("Komentarz (max 40 znaków)") },
+            label = { Text("Comment (max 40 characters)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -337,7 +337,7 @@ private fun BeaconTab(state: ConnectionUiState, vm: ConnectionViewModel, ready: 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Używaj GPS telefonu w beacone (PHONE_POS)", style = MaterialTheme.typography.bodySmall)
+            Text("Use phone GPS for beacon position (PHONE_POS)", style = MaterialTheme.typography.bodySmall)
             Switch(checked = state.aprsSendPhonePosInBeacon, onCheckedChange = vm::setAprsSendPhonePosInBeacon)
         }
         Text(
@@ -348,14 +348,14 @@ private fun BeaconTab(state: ConnectionUiState, vm: ConnectionViewModel, ready: 
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = vm::sendPhonePositionFromGps, enabled = ready && !state.isBusy, modifier = Modifier.weight(1f)) {
-                Text("Wyślij PHONE_POS", fontSize = 12.sp)
+                Text("Send PHONE_POS", fontSize = 12.sp)
             }
             Button(onClick = vm::triggerAprsBeacon, enabled = ready && !state.isBusy, modifier = Modifier.weight(1f)) {
                 Text("BEACON teraz", fontSize = 12.sp)
             }
         }
         Text(
-            text = "Uwaga: interwał i komentarz zapisują się w lokalnym profilu/backupie JSON; BEACON i PHONE_POS wysyłane są bezpośrednio po BLE do Ferrite.",
+            text = "The interval and comment are stored in the local profile/JSON backup. BEACON and PHONE_POS are sent directly to Ferrite over BLE.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -370,7 +370,7 @@ private fun MapOfflineTab(state: ConnectionUiState) {
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Widok radarowy offline (bez kafelków sieciowych — 0 crashy bez internetu)",
+            text = "Offline radar view (no network map tiles; works without internet)",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -403,7 +403,7 @@ private fun MapOfflineTab(state: ConnectionUiState) {
                 }
             }
         }
-        Text("Lista współrzędnych (skala radaru 50 km):", style = MaterialTheme.typography.labelMedium)
+        Text("Coordinate list (radar range: 50 km):", style = MaterialTheme.typography.labelMedium)
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(withPos) { s ->
                 val d = AprsGeo.distanceKm(obsLat, obsLon, s.lat!!, s.lon!!)

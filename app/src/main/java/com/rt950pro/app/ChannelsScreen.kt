@@ -527,7 +527,13 @@ fun ChannelsScreen(vm: ConnectionViewModel) {
         if (filteredChannels.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (state.channels.isEmpty()) {
+                    text = if (state.isBusy && state.channels.isEmpty()) {
+                        lang.tr(
+                            "Odczyt kanałów z radia…",
+                            "Reading channels from radio…",
+                            "Чтение каналов из радиостанции…",
+                        )
+                    } else if (state.channels.isEmpty()) {
                         lang.tr(
                             "Brak kanałów. Odczytaj z radia, dodaj kanał lub zaimportuj CSV/JSON/CHIRP.",
                             "No channels yet. Read from radio, add a channel, or import CSV/JSON/CHIRP.",

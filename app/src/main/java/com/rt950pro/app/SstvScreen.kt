@@ -132,7 +132,7 @@ fun SstvScreen(vm: ConnectionViewModel) {
             if (bmp != null) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
-                    contentDescription = "Podgląd TX SSTV",
+                    contentDescription = "SSTV transmit preview",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -169,9 +169,9 @@ fun SstvScreen(vm: ConnectionViewModel) {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
 
-        Text("Historia eksportów TX (${state.sstvHistory.size})", style = MaterialTheme.typography.titleSmall)
+        Text("Transmit export history (${state.sstvHistory.size})", style = MaterialTheme.typography.titleSmall)
         if (state.sstvHistory.isEmpty()) {
-            Text("Brak zapisanych plików TX.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No saved transmit files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             state.sstvHistory.forEach { entry ->
                 Card(
