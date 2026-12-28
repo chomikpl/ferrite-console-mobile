@@ -14,8 +14,8 @@ if (releaseRequested && listOf(releaseStoreFile, releaseStorePassword, releaseKe
     throw GradleException("Release APK signing is required. Configure ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD.")
 }
 
-val releaseVersion = providers.environmentVariable("RELEASE_VERSION").orNull ?: "0.1.0"
-val releaseVersionCode = providers.environmentVariable("RELEASE_VERSION_CODE").orNull?.toIntOrNull() ?: 1
+val releaseVersion = providers.environmentVariable("RELEASE_VERSION").orNull ?: "0.2.0-beta"
+val releaseVersionCode = providers.environmentVariable("RELEASE_VERSION_CODE").orNull?.toIntOrNull() ?: 4_001
 
 android {
     namespace = "com.rt950pro.app"
