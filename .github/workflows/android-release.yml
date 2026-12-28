@@ -25,10 +25,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
       - name: Run tests
-        run: ./gradlew --no-daemon test
+        run: bash ./gradlew --no-daemon test
       - name: Compile debug APK
         if: github.ref_type != 'tag'
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: bash ./gradlew --no-daemon :app:assembleDebug
 
   release:
     name: Build and publish signed APK
@@ -103,7 +103,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
           RELEASE_VERSION_CODE: ${{ steps.version.outputs.version_code }}
-        run: ./gradlew --no-daemon :app:assembleRelease
+        run: bash ./gradlew --no-daemon :app:assembleRelease
       - name: Verify and name APK
         id: apk
         env:
