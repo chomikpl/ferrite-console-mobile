@@ -88,6 +88,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 enum class TransportMode { MOCK, BLE }
 
+enum class BleReadCheckStatus { IDLE, RUNNING, OK, DEGRADED, FAILED }
+
 enum class AppRoute { CHANNELS, ZONES, BACKUPS, TOOLS_HUB, MORE }
 
 enum class ToolsTab { SAT, RF, BANDS, APRS, SSTV }
@@ -171,6 +173,8 @@ data class ConnectionUiState(
     val sessionState: SessionState = SessionState.IDLE,
     val isConnected: Boolean = false,
     val isBusy: Boolean = false,
+    val bleReadCheckStatus: BleReadCheckStatus = BleReadCheckStatus.IDLE,
+    val bleReadCheckMessage: String? = null,
     val currentRate: Int = Link.BT_BAUD_DEFAULT,
     val enableFf31Unlock: Boolean = true,
     val mockRequirePin: Boolean = true,
@@ -325,6 +329,18 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun checkForUpdate(manual: Boolean = true) {
+        if (getApplication<Application>().packageName.endsWith(".debug")) {
+            _ui.update {
+                it.copy(
+                    updateRelease = null,
+                    showUpdateDialog = false,
+                    updateCheckDone = true,
+                    updateCheckError = "Release updates are unavailable in the parallel debug install.",
+                )
+            }
+            if (manual) showToast("Use the signed release app for in-app updates.")
+            return
+        }
         if (_ui.value.updateRelease != null && !manual) return
         if (manual) _ui.update { it.copy(updateRelease = null, updateCheckError = null) }
         viewModelScope.launch {
@@ -363,7 +379,7 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun cancelUpdateDownload() { updateDownloadJob?.cancel(); updateDownloadJob = null; getApplication<Application>().cacheDir.resolve("rt950pro-update.apk").delete(); _ui.update { it.copy(updateProgress = null, updateReadyFile = null) } }
+    fun cancelUpdateDownload() { updateDownloadJob?.cancel(); updateDownloadJob = null; getApplication<Application>().cacheDir.resolve("updates/rt950pro-update.apk").delete(); _ui.update { it.copy(updateProgress = null, updateReadyFile = null) } }
     fun proceedToInstall() {
         val file = _ui.value.updateReadyFile?.let(::File) ?: return
         val uri = androidx.core.content.FileProvider.getUriForFile(getApplication(), "${getApplication<Application>().packageName}.updates", file)
@@ -548,6 +564,54 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { t ->
                     appendLog(LogTag.ERR, "INFO błąd: ${t.message}")
                 }
+        }
+    }
+
+    /** Read-only BLE preflight that exercises the same READ_MANY path as the channel screen. */
+    fun runBleReadCheck() {
+        val repo = activeRepo ?: return
+        val session = activeSession ?: return
+        val beforeState = _ui.value
+        if (beforeState.isBusy || !beforeState.isConnected || beforeState.sessionState != SessionState.READY) return
+
+        viewModelScope.launch {
+            val before = session.snapshotMetrics()
+            val startedNs = System.nanoTime()
+            _ui.update {
+                it.copy(
+                    isBusy = true,
+                    bleReadCheckStatus = BleReadCheckStatus.RUNNING,
+                    bleReadCheckMessage = "Reading one channel slot (read-only)…",
+                )
+            }
+            try {
+                val channels = repo.readChannels(
+                    startWireIndex = 0,
+                    maxCount = 1,
+                    useUsedBitmap = false,
+                    onProgress = { progress ->
+                        _ui.update { it.copy(bleReadCheckMessage = progress.message) }
+                    },
+                )
+                val after = session.snapshotMetrics()
+                val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+                val retries = after.retryCount - before.retryCount
+                val timeouts = after.timeoutCount - before.timeoutCount
+                val status = if (retries > 0 || timeouts > 0) BleReadCheckStatus.DEGRADED else BleReadCheckStatus.OK
+                val channelText = if (channels.isEmpty()) "Channel 1 is empty; radio replied" else "Read channel ${channels.first().index}"
+                val message = "$channelText in ${elapsedMs}ms; retries=$retries, timeouts=$timeouts"
+                _ui.update { it.copy(bleReadCheckStatus = status, bleReadCheckMessage = message) }
+                appendLog(LogTag.SYS, "BLE read check: $status — $message")
+            } catch (t: Throwable) {
+                val after = session.snapshotMetrics()
+                val retries = after.retryCount - before.retryCount
+                val timeouts = after.timeoutCount - before.timeoutCount
+                val message = "Read check failed: ${t.message ?: t::class.simpleName}; retries=$retries, timeouts=$timeouts"
+                _ui.update { it.copy(bleReadCheckStatus = BleReadCheckStatus.FAILED, bleReadCheckMessage = message) }
+                appendLog(LogTag.ERR, "BLE read check: $message")
+            } finally {
+                _ui.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -1224,9 +1288,10 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
                 val session = FerriteSession(
                     transport = loggingTransport,
                     scope = viewModelScope,
-                    // Mirrored from console-main/core/src/timing.rs: BLE_TIMEOUT_MS = 6_000 ms
+                    // BLE GATT notification timing varies across Android stacks; allow a full
+                    // 12 seconds for session requests, matching repository read deadlines.
                     config = SessionConfig(
-                        defaultTimeoutMs = if (snapshot.mode == TransportMode.BLE) 6_000 else 2_500,
+                        defaultTimeoutMs = if (snapshot.mode == TransportMode.BLE) 12_000 else 2_500,
                         maxRetries = if (snapshot.mode == TransportMode.BLE) 4 else 2,
                         busyBackoffMs = 180,
                         pendingBackoffMs = 240,
@@ -1451,7 +1516,7 @@ class ConnectionViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch {
-            _ui.update { it.copy(isBusy = true, statusBanner = "Autoryzacja PIN...") }
+            _ui.update { it.copy(isBusy = true, pinInput = "", statusBanner = "Autoryzacja PIN...") }
             try {
                 val frame = session.auth(pin)
                 val st = frame.status ?: Status.BAD_FRAME

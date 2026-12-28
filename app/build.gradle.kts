@@ -39,6 +39,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Install the development build beside the signed production app. This avoids
+            // replacing or uninstalling a user's app when their release key is unavailable.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = false
             // CodeQL's generic `assemble` build includes the release variant but does not

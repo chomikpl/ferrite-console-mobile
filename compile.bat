@@ -56,11 +56,20 @@ if errorlevel 1 (
     exit /b 1
 )
 
-set "APKSIGNER=%LOCALAPPDATA%\Android\Sdk\build-tools\34.0.0\apksigner.bat"
-if not exist "%APKSIGNER%" if defined ANDROID_SDK_ROOT set "APKSIGNER=%ANDROID_SDK_ROOT%\build-tools\34.0.0\apksigner.bat"
-if not exist "%APKSIGNER%" if defined ANDROID_HOME set "APKSIGNER=%ANDROID_HOME%\build-tools\34.0.0\apksigner.bat"
+set "SDK_DIR=%ANDROID_SDK_ROOT%"
+if not defined SDK_DIR set "SDK_DIR=%ANDROID_HOME%"
+if not defined SDK_DIR if exist "%PROJECT_DIR%local.properties" (
+    for /f "usebackq delims=" %%S in (`powershell -NoProfile -Command "$p=Join-Path '%PROJECT_DIR%' 'local.properties'; $l=Get-Content -LiteralPath $p | Where-Object { $_.StartsWith('sdk.dir=') } | Select-Object -First 1; if($l){$v=$l.Substring(8).Replace('\:',':').Replace('\\','\'); [Console]::WriteLine($v)}"`) do set "SDK_DIR=%%S"
+)
+if not defined SDK_DIR set "SDK_DIR=%LOCALAPPDATA%\Android\Sdk"
+
+set "APKSIGNER="
+for /f "delims=" %%V in ('dir /b /ad /o-n "%SDK_DIR%\build-tools" 2^>nul') do (
+    if not defined APKSIGNER if exist "%SDK_DIR%\build-tools\%%V\apksigner.bat" set "APKSIGNER=%SDK_DIR%\build-tools\%%V\apksigner.bat"
+)
 if not exist "%APKSIGNER%" (
-    echo Could not find apksigner. Set ANDROID_SDK_ROOT or ANDROID_HOME to your Android SDK folder.
+    echo Could not find apksigner under "%SDK_DIR%\build-tools".
+    echo Set ANDROID_SDK_ROOT or ANDROID_HOME to your Android SDK folder.
     exit /b 1
 )
 call "%APKSIGNER%" verify --print-certs "%OUTPUT_APK%"

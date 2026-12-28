@@ -142,10 +142,11 @@ object SstvAudioCodec {
             var pos = 12
             while (pos + 8 <= bytes.size) {
                 val id = bytes.copyOfRange(pos, pos + 4).decodeToString()
-                val size = readU32Le(bytes, pos + 4)
+                // Chunk sizes are unsigned and untrusted; never let them go negative.
+                val size = readU32Le(bytes, pos + 4).toLong() and 0xFFFFFFFFL
                 pos += 8
                 if (id == "data") {
-                    val dataEnd = minOf(pos + size, bytes.size)
+                    val dataEnd = minOf(pos + size, bytes.size.toLong()).toInt()
                     val sampleCount = (dataEnd - pos) / 2
                     val pcm = ShortArray(sampleCount) { i ->
                         val lo = bytes[pos + i * 2].toInt() and 0xFF
@@ -154,7 +155,7 @@ object SstvAudioCodec {
                     }
                     return pcm to sampleRate
                 }
-                pos += size
+                pos = minOf(pos + size + (size and 1L), bytes.size.toLong()).toInt()
             }
         }
         // Raw 16-bit LE PCM fallback

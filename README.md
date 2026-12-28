@@ -28,6 +28,7 @@ The app currently wires these components in `ConnectionViewModel`. The ViewModel
 ## Current capabilities
 
 - Discover and connect to compatible radios over BLE; the mock transport supports workflows without hardware.
+- Run a read-only BLE check from the Connection screen to confirm a channel read and report retries/timeouts.
 - Read and edit channels and zones, validate codeplugs, and write with read-back verification.
 - Import/export codeplugs and create, inspect, compare, and restore app backups.
 - Use live radio state, APRS, satellite prediction, SSTV file tools, and RF calculators where the radio or app supports the operation.
@@ -68,9 +69,11 @@ bash ./gradlew --no-daemon :app:assembleDebug
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
+On Windows, `install-debug.bat` builds that APK and installs it to an authorized USB-debugging device. The debug package uses a `.debug` application ID, so it can sit beside a signed release install without replacing its data. In-app release updates are disabled in this parallel debug build. The script reads `ANDROID_SDK_ROOT`, `ANDROID_HOME`, or `sdk.dir` from `local.properties` to locate `adb`.
+
 ## Local signed APK
 
-On the maintainer's Windows setup, run `compile.bat` from the project root. It builds the release variant, verifies the APK signature with Android `apksigner`, and writes the APK and SHA-256 file into `.local-release-signing\output`. The signing directory is Git-ignored.
+On the maintainer's Windows setup, run `compile.bat` from the project root. It builds the release variant, locates the newest installed Android build-tools version for `apksigner`, and writes the verified APK and SHA-256 file into `.local-release-signing\output`. The signing directory is Git-ignored.
 
 That script expects the private release keystore and `KEEP-PRIVATE-credentials.txt` in `.local-release-signing`. Keep both private and back them up securely. Do not commit the keystore, credential file, passwords, generated APKs, or checksum output. A signed APK can update an installed app only when Android considers the signing certificate compatible with the installed app's certificate. A debug-signed install therefore needs a one-time uninstall before switching to a separately signed release APK; uninstalling removes local app data.
 

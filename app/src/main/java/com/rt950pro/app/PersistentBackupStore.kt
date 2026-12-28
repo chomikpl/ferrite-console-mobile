@@ -59,15 +59,15 @@ class PersistentBackupStore(context: Context) {
             zoneCount = zoneCount,
             isAuto = isAuto,
         )
-        val updated = (listOf(meta) + list()).take(25)
-        // Clean up evicted files
-        val keepIds = updated.map { it.id }.toSet()
-        dir.listFiles()?.forEach { f ->
-            if (f.name != "index.json" && f.nameWithoutExtension !in keepIds) {
-                runCatching { f.delete() }
-            }
+        // Keep a copy of an unreadable index instead of silently replacing it.
+        if (indexFile.exists() && runCatching { JSONArray(indexFile.readText(Charsets.UTF_8)) }.isFailure) {
+            indexFile.copyTo(File(dir, "index.corrupt-$now.json"), overwrite = true)
         }
+        val all = listOf(meta) + list()
+        val updated = all.take(25)
         writeIndex(updated)
+        // Delete only entries we know were evicted, never unrecognised files.
+        all.drop(25).forEach { runCatching { File(dir, "${it.id}.json").delete() } }
         return meta
     }
 
@@ -104,6 +104,8 @@ class PersistentBackupStore(context: Context) {
                     .put("auto", m.isAuto),
             )
         }
-        indexFile.writeText(arr.toString(), Charsets.UTF_8)
+        val tmp = File(dir, "index.json.tmp")
+        tmp.writeText(arr.toString(), Charsets.UTF_8)
+        check(tmp.renameTo(indexFile)) { "Could not save the backup index" }
     }
 }

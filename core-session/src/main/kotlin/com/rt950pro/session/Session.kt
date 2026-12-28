@@ -147,6 +147,7 @@ class FerriteSession(
                 when (ev) {
                     is TransportEvent.Bytes -> handleBytes(ev.data)
                     is TransportEvent.Connected -> {
+                        decoder.reset() // drop any half-received frame from the old link
                         state = SessionState.IDLE // GATT up: a fresh HELLO is required
                     }
                     is TransportEvent.Closed -> {

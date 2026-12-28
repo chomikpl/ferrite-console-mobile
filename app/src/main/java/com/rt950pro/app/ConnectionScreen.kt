@@ -123,6 +123,7 @@ fun ConnectionScreen(vm: ConnectionViewModel = viewModel()) {
             onOpenLive = { vm.navigateTo(AppRoute.ZONES) },
             onOpenChannels = { vm.navigateTo(AppRoute.CHANNELS) },
             onOpenAprs = { vm.selectToolsTab(ToolsTab.APRS) },
+            onBleReadCheck = vm::runBleReadCheck,
         )
 
         MvpLimitsSection(
@@ -513,6 +514,7 @@ private fun SessionDiagnosticsSection(
     onOpenLive: () -> Unit,
     onOpenChannels: () -> Unit,
     onOpenAprs: () -> Unit,
+    onBleReadCheck: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -618,6 +620,7 @@ private fun SessionDiagnosticsSection(
                     onValueChange = onPinChange,
                     label = { Text("PIN (4–6 cyfr)") },
                     singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.weight(1f),
                 )
@@ -640,6 +643,25 @@ private fun SessionDiagnosticsSection(
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFFFB74D),
                 )
+            }
+
+            if (state.mode == TransportMode.BLE) {
+                OutlinedButton(
+                    onClick = onBleReadCheck,
+                    enabled = state.isConnected && state.sessionState == SessionState.READY && !state.isBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (state.bleReadCheckStatus == BleReadCheckStatus.RUNNING) "Checking BLE read…" else "Quick BLE read check")
+                }
+                state.bleReadCheckMessage?.let { message ->
+                    val color = when (state.bleReadCheckStatus) {
+                        BleReadCheckStatus.OK -> Color(0xFF81C784)
+                        BleReadCheckStatus.DEGRADED -> Color(0xFFFFB74D)
+                        BleReadCheckStatus.FAILED -> Color(0xFFEF9A9A)
+                        BleReadCheckStatus.IDLE, BleReadCheckStatus.RUNNING -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Text(message, style = MaterialTheme.typography.bodySmall, color = color)
+                }
             }
 
             Row(

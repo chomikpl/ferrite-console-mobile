@@ -1,5 +1,7 @@
 package com.rt950pro.app
 
+import com.rt950pro.protocol.FrameCodec
+import com.rt950pro.protocol.Link
 import com.rt950pro.transport.RadioTransport
 import com.rt950pro.transport.TransportCaps
 import com.rt950pro.transport.TransportEvent
@@ -61,12 +63,22 @@ class LoggingTransport(
 
     override suspend fun write(bytes: ByteArray) {
         onBytesTx?.invoke(bytes.size)
-        onLog(LogTag.TX, "${bytes.size} B: ${bytes.toHexString()}")
+        onLog(LogTag.TX, "${bytes.size} B: ${describeTx(bytes)}")
         try {
             delegate.write(bytes)
         } catch (t: Throwable) {
             onError?.invoke()
             throw t
+        }
+    }
+
+    /** Never log the AUTH payload: it is the radio PIN in ASCII, and logs can be exported. */
+    private fun describeTx(bytes: ByteArray): String {
+        val frame = FrameCodec().decode(bytes.copyOf((bytes.size - 1).coerceAtLeast(0))).getOrNull()
+        return when {
+            frame == null -> "[unparsed, not logged]"
+            frame.type == Link.Msg.AUTH -> "[AUTH, PIN redacted]"
+            else -> bytes.toHexString()
         }
     }
 

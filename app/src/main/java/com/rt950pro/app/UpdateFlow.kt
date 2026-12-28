@@ -87,8 +87,9 @@ object UpdateChecker {
 
 class UpdateInstaller(private val app: Application) {
     suspend fun downloadAndOffer(url: String, checksumUrl: String?, report: (String) -> Unit, ready: (File) -> Unit) = withContext(Dispatchers.IO) {
-        val target = File(app.cacheDir, "rt950pro-update.apk")
-        val partial = File(app.cacheDir, "rt950pro-update.apk.part")
+        val dir = File(app.cacheDir, "updates").apply { mkdirs() }
+        val target = File(dir, "rt950pro-update.apk")
+        val partial = File(dir, "rt950pro-update.apk.part")
         var connection: HttpURLConnection? = null
         try {
             val c = URL(url).openConnection() as HttpURLConnection
