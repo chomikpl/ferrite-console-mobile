@@ -593,4 +593,30 @@ class RebuildVerificationTest {
             assertEquals(SquelchTone.Dcs(23, inverted = false), readBack.channels.first { it.index == 79 }.rxTone)
         }
     }
+
+    @Test
+    fun `RadioWireCodec round-trips USB, LSB, CW, WFM, NAM and validator enforces HF 18 MHz rule`() {
+        val hfUsb = ChannelRecord(393, "20M PH1", 14_200_000L, modulation = Modulation.USB)
+        val hfLsb = ChannelRecord(394, "40M PH1", 7_100_000L, modulation = Modulation.LSB)
+        val hfCw = ChannelRecord(395, "40M CW", 7_020_000L, modulation = Modulation.CW)
+        val hfAm = ChannelRecord(396, "RWM 14.9", 14_996_000L, modulation = Modulation.AM)
+        val wfm = ChannelRecord(397, "FM BCAST", 98_500_000L, modulation = Modulation.WFM)
+        val nam = ChannelRecord(398, "AIR NAM", 121_800_000L, modulation = Modulation.NAM)
+
+        for (ch in listOf(hfUsb, hfLsb, hfCw, hfAm, wfm, nam)) {
+            val decoded = RadioWireCodec.decodeChannel(ch.index - 1, RadioWireCodec.encodeChannel(ch))
+            assertEquals(ch.modulation, decoded.modulation, "Mode mismatch for ${ch.name}")
+        }
+
+        val validReport = ChannelValidator.validateForWrite(listOf(hfUsb, hfLsb, hfCw, hfAm, wfm, nam), emptyList())
+        assertTrue(validReport.isValid, "Expected HF SSB/CW/AM to be valid: ${validReport.summary()}")
+
+        val badHfFm = ChannelRecord(393, "BAD 20M FM", 14_200_000L, modulation = Modulation.FM)
+        val badReport = ChannelValidator.validateForWrite(listOf(badHfFm), emptyList())
+        assertFalse(badReport.isValid)
+        assertTrue(badReport.errors.any { it.index == 393 && it.field == "modulation" && it.message.contains("18 MHz") })
+
+        val ok10mFm = ChannelRecord(418, "10M FM", 29_600_000L, modulation = Modulation.FM)
+        assertTrue(ChannelValidator.validateForWrite(listOf(ok10mFm), emptyList()).isValid)
+    }
 }

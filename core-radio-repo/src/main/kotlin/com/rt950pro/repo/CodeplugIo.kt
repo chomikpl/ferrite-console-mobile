@@ -225,11 +225,16 @@ object CodeplugIo {
 
             val modRaw = get(row, "modulation").uppercase(Locale.US)
             val modulation = when (modRaw) {
-                "", "FM", "WFM" -> Modulation.FM
+                "", "FM" -> Modulation.FM
                 "NFM", "FMN" -> Modulation.NFM
                 "AM" -> Modulation.AM
+                "USB" -> Modulation.USB
+                "LSB" -> Modulation.LSB
+                "CW" -> Modulation.CW
+                "WFM" -> Modulation.WFM
+                "NAM" -> Modulation.NAM
                 else -> {
-                    errors.add(ImportRowError(lineNo, "modulation", "Nieznana modulacja: '$modRaw'"))
+                    errors.add(ImportRowError(lineNo, "modulation", "Unknown modulation: '$modRaw'"))
                     Modulation.FM
                 }
             }
@@ -340,6 +345,11 @@ object CodeplugIo {
 
             val modeRaw = get(row, "mode").uppercase(Locale.US)
             val mod = when {
+                modeRaw == "USB" -> Modulation.USB
+                modeRaw == "LSB" -> Modulation.LSB
+                modeRaw == "CW" -> Modulation.CW
+                modeRaw == "WFM" -> Modulation.WFM
+                modeRaw == "NAM" -> Modulation.NAM
                 modeRaw.contains("AM") -> Modulation.AM
                 modeRaw.contains("NFM") || modeRaw == "FMN" -> Modulation.NFM
                 else -> Modulation.FM

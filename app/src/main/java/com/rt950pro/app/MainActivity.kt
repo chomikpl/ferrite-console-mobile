@@ -78,11 +78,12 @@ class MainActivity : ComponentActivity() {
                 val lang = state.prefs.language
                 // Programming-first edge-to-edge shell (no redundant device preview tab):
                 // Channels · Zones · Backups · Tools · Settings
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
                 ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -134,6 +135,7 @@ class MainActivity : ComponentActivity() {
 
                     if (state.showOnboarding) {
                         OnboardingDialog(lang = lang, onDone = vm::completeOnboarding)
+                    }
                     }
                 }
             }

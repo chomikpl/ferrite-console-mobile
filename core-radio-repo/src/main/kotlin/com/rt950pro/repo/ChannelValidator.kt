@@ -45,6 +45,8 @@ data class ValidationReport(
 object ChannelValidator {
     /** Maximum signed 32-bit offset in 10 Hz units (~21.47 GHz). */
     private const val MAX_OFFSET_10HZ: Long = Int.MAX_VALUE.toLong()
+    private const val HF_FM_MIN_HZ: Long = 18_000_000L
+    private val HF_MODULATIONS = setOf(Modulation.AM, Modulation.USB, Modulation.LSB, Modulation.CW)
 
     fun validateForWrite(
         channels: List<ChannelRecord>,
@@ -134,6 +136,11 @@ object ChannelValidator {
                 issues += ValidationIssue(
                     RecordKind.CHANNEL, ch.index, ch.name, "rxHz", ValidationSeverity.ERROR,
                     "RX frequency ${formatMhz(ch.rxHz)} MHz outside ${formatMhz(ChannelRecord.MIN_FREQ_HZ)}–${formatMhz(ChannelRecord.MAX_FREQ_HZ)} MHz",
+                )
+            } else if (ch.rxHz < HF_FM_MIN_HZ && ch.modulation !in HF_MODULATIONS) {
+                issues += ValidationIssue(
+                    RecordKind.CHANNEL, ch.index, ch.name, "modulation", ValidationSeverity.ERROR,
+                    "HF channels below 18 MHz require AM, USB, LSB, or CW (got ${ch.modulation.name})",
                 )
             }
             when (ch.duplex) {

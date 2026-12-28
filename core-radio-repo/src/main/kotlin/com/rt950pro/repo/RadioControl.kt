@@ -18,7 +18,7 @@ data class SlotStateInfo(
     val name: String,
 ) {
     val label: String get() = when (slotIndex) { 0 -> "A"; 1 -> "B"; 2 -> "C"; else -> "$slotIndex" }
-    val modeName: String get() = when (modeId) { 0 -> "FM"; 1 -> "NFM"; 2 -> "AM"; 6 -> "WFM"; 7 -> "NAM"; else -> "M$modeId" }
+    val modeName: String get() = when (modeId) { 0 -> "FM"; 1 -> "NFM"; 2 -> "AM"; 3 -> "USB"; 4 -> "LSB"; 5 -> "CW"; 6 -> "WFM"; 7 -> "NAM"; else -> "M$modeId" }
     val powerName: String get() = when (powerId) { 0 -> "LOW"; 1 -> "MID"; 2 -> "HIGH"; else -> "P$powerId" }
     val isOpen: Boolean get() = (flags and 4) != 0
     val isTx: Boolean get() = (flags and 8) != 0
@@ -436,9 +436,9 @@ object RadioControlCodec {
     fun encodeSlotPower(slotIndex: Int, power: PowerLevel): ByteArray =
         byteArrayOf(slotIndex.coerceIn(0, 2).toByte(), SlotMask.POWER.toByte(), power.ordinal.coerceIn(0, 2).toByte())
 
-    /** `SLOT` mode update: `[slot, MODE, 0=FM / 1=NFM / 2=AM]`. */
+    /** `SLOT` mode update: `[slot, MODE, wireId]`. */
     fun encodeSlotMode(slotIndex: Int, mode: Modulation): ByteArray =
-        byteArrayOf(slotIndex.coerceIn(0, 2).toByte(), SlotMask.MODE.toByte(), mode.ordinal.coerceIn(0, 2).toByte())
+        byteArrayOf(slotIndex.coerceIn(0, 2).toByte(), SlotMask.MODE.toByte(), mode.wireId.toByte())
 
     /** `KEY` remote PTT ON: `[0x80, 0x01, slot (0..2 or 0xFF active)]`. */
     fun encodePttOn(slotIndex: Int = KeyPtt.ACTIVE_SLOT): ByteArray =

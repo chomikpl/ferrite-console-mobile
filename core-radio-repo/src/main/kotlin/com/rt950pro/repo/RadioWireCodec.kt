@@ -204,12 +204,8 @@ object RadioWireCodec {
         }.take(NAME_WIRE_LEN).toByteArray()
         nameAscii.copyInto(out, destinationOffset = 8)
 
-        val modeId = when (ch.modulation) {
-            Modulation.FM -> 0
-            Modulation.NFM -> 1
-            Modulation.AM -> 2
-        }
-        val narrow = if (ch.modulation == Modulation.NFM) 1 else 0
+        val modeId = ch.modulation.wireId
+        val narrow = if (ch.modulation.isNarrow) 1 else 0
         val rxToneWord = encodeToneWord(ch.rxTone)
         val txToneWord = encodeToneWord(ch.txTone)
         val isSplit = ch.duplex == Duplex.SPLIT
@@ -252,11 +248,7 @@ object RadioWireCodec {
 
         val modeId = data[24].toInt() and 0xFF
         val narrow = data[25].toInt() != 0
-        val modulation = when {
-            modeId == 2 || modeId == 7 -> Modulation.AM
-            modeId == 1 || (modeId == 0 && narrow) -> Modulation.NFM
-            else -> Modulation.FM
-        }
+        val modulation = Modulation.fromWire(modeId, narrow)
         val rxTone = decodeToneWord(readU16Le(data, 26))
         val txTone = decodeToneWord(readU16Le(data, 28))
         val offset10 = readI32Le(data, 30).toLong()

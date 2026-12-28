@@ -4,7 +4,30 @@ import java.util.Locale
 
 enum class Duplex { NONE, PLUS, MINUS, SPLIT }
 
-enum class Modulation { FM, NFM, AM }
+enum class Modulation(val wireId: Int, val isNarrow: Boolean = false) {
+    FM(0, false),
+    NFM(1, true),
+    AM(2, false),
+    USB(3, false),
+    LSB(4, false),
+    CW(5, false),
+    WFM(6, false),
+    NAM(7, true);
+
+    companion object {
+        fun fromWire(modeId: Int, narrow: Boolean): Modulation = when (modeId) {
+            0 -> if (narrow) NFM else FM
+            1 -> NFM
+            2 -> AM
+            3 -> USB
+            4 -> LSB
+            5 -> CW
+            6 -> WFM
+            7 -> NAM
+            else -> FM
+        }
+    }
+}
 
 enum class PowerLevel { LOW, MID, HIGH }
 

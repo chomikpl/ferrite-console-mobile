@@ -825,9 +825,12 @@ fun ChannelsScreen(vm: ConnectionViewModel) {
                         }
                     }
                     Text(lang.tr("Modulacja", "Modulation", "Модуляция"), style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Modulation.entries.forEach { m ->
-                            OutlinedButton(onClick = { vm.bulkUpdateModulation(m); showBulkEdit = false }, modifier = Modifier.weight(1f)) {
+                            OutlinedButton(onClick = { vm.bulkUpdateModulation(m); showBulkEdit = false }) {
                                 Text(m.name, fontSize = 11.sp)
                             }
                         }
@@ -1050,16 +1053,24 @@ internal fun ChannelEditDialog(
                         }
                         EditorSection.MOD -> {
                             Text("Modulation (Channel memory format):", style = MaterialTheme.typography.labelMedium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 Modulation.entries.forEach { m ->
                                     ZoneChip(m.name, modulation == m) { modulation = m }
                                 }
                             }
                             Text(
                                 text = when (modulation) {
-                                    Modulation.FM -> "Wide/standard FM (25 kHz spacing)."
-                                    Modulation.NFM -> "Narrowband FM (12.5 kHz spacing, PMR446)."
-                                    Modulation.AM -> "Amplitude Modulation (Airband/CB/HF RX)."
+                                    Modulation.FM -> "Wide/standard FM (25 kHz spacing, >= 18 MHz)."
+                                    Modulation.NFM -> "Narrowband FM (12.5 kHz spacing, PMR446, >= 18 MHz)."
+                                    Modulation.AM -> "Amplitude Modulation (Airband / CB / HF)."
+                                    Modulation.USB -> "Upper Sideband (HF / SSB >= 10 MHz)."
+                                    Modulation.LSB -> "Lower Sideband (HF / SSB < 10 MHz)."
+                                    Modulation.CW -> "Continuous Wave Morse (HF)."
+                                    Modulation.WFM -> "Wideband Broadcast FM (>= 18 MHz)."
+                                    Modulation.NAM -> "Narrowband AM (8.33 kHz Airband)."
                                 },
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1288,7 +1299,10 @@ private fun ChannelGeneratorDialog(
                     OutlinedTextField(value = stepKhz, onValueChange = { stepKhz = it }, label = { Text("Step kHz") }, singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = prefix, onValueChange = { prefix = it.take(11) }, label = { Text("Prefix") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Modulation.entries.forEach { m -> ZoneChip(m.name, mod == m) { mod = m } }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
