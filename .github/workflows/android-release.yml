@@ -90,7 +90,7 @@ jobs:
           existing = subprocess.run(['gh', 'release', 'view', tag], text=True, capture_output=True)
           if existing.returncode == 0:
               raise SystemExit(f'Release {tag} already exists; refusing to create a duplicate.')
-          if existing.returncode != 0 and '404' not in existing.stderr:
+          if existing.returncode != 0 and '404' not in existing.stderr.lower() and 'release not found' not in existing.stderr.lower():
               raise SystemExit(f'Could not check whether release {tag} already exists: {existing.stderr.strip()}')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write(f'version={tag[1:]}\nversion_code={code}\nprerelease={str(prerelease).lower()}\n')
